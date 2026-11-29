@@ -1,0 +1,165 @@
+"use client";
+
+import { forwardRef, useEffect, useState } from "react";
+import type { Folder, Note } from "@/lib/types";
+import { formatListTime, groupLabel } from "@/lib/utils";
+import { IconBack, IconClose, IconCompose, IconSearch, IconSidebar } from "./Icons";
+import { NOTE_MIME, dragState } from "./Sidebar";
+
+interface Props {
+  title: string;
+  notes: Note[];
+  folders: Folder[];
+  selectedId: string | null;
+  query: string;
+  setQuery: (q: string) => void;
+  onOpen: (id: string) => void;
+  onNew: () => void;
+  onNoteMenu: (e: { clientX: number; clientY: number }, note: Note) => void;
+  onBack: () => void;
+  sidebarCollapsed: boolean;
+  onShowSidebar: () => void;
+  animKey: string;
+}
+
+function Highlight({ text, q }: { text: string; q: string }) {
+  if (!q) return <>{text}</>;
+  const i = text.toLowerCase().indexOf(q.toLowerCase());
+  if (i < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, i)}
+      <mark>{text.slice(i, i + q.length)}</mark>
+      {text.slice(i + q.length)}
+    </>
+  );
+}
+
+export const NoteList = forwardRef<HTMLInputElement, Props>(function NoteList(
+  { title, notes, folders, selectedId, query, setQuery, onOpen, onNew, onNoteMenu, onBack, sidebarCollapsed, onShowSidebar, animKey },
+  searchRef,
+) {
+  // Re-render periodically so relative times ("Today", times) stay fresh.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(t);
+  }, []);
+
+  const groups: { label: string; notes: Note[] }[] = [];
+  for (const n of notes) {
+    const label = groupLabel(n.updatedAt, now);
+    const g = groups[groups.length - 1];
+    if (g && g.label === label) g.notes.push(n);
+    else groups.push({ label, notes: [n] });
+  }
+  const folderName = (id: string | null) => folders.find((f) => f.id === id)?.name;
+
+  let idx = 0;
+  return (
+    <section className="notelist">
+      <header className="notelist-head">
+        <div className="notelist-title-row">
+          <button className="icon-btn mobile-only" onClick={onBack} aria-label="Back to folders">
+            <IconBack />
+          </button>
+          {sidebarCollapsed && (
+            <button className="icon-btn desktop-only" onClick={onShowSidebar} title="Show sidebar" aria-label="Show sidebar">
+              <IconSidebar />
+            </button>
+          )}
+          <div className="notelist-title">
+            <h1>{query ? "Search" : title}</h1>
+            <span>
+              {notes.length} {notes.length === 1 ? "note" : "notes"}
+            </span>
+          </div>
+          <button className="icon-btn accent" onClick={onNew} title="New note (Alt+N)" aria-label="New note">
+            <IconCompose size={18} />
+          </button>
+        </div>
+        <label className="search">
+          <IconSearch size={15} />
+          <input
+            ref={searchRef}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setQuery("");
+                e.currentTarget.blur();
+              }
+              if (e.key === "Enter" && notes[0]) onOpen(notes[0].id);
+            }}
+            placeholder="Search all notes"
+            aria-label="Search notes"
+          />
+          {query && (
+            <button className="search-clear" onClick={() => setQuery("")} aria-label="Clear search">
+              <IconClose size={12} />
+            </button>
+          )}
+        </label>
+      </header>
+
+      <div className="notelist-scroll" key={animKey}>
+        {notes.length === 0 && (
+          <div className="empty-state">
+            {query ? (
+              <>No notes match “{query}”.</>
+            ) : (
+              <>
+                <p>Nothing here yet.</p>
+                <button className="btn ghost" onClick={onNew}>
+                  Start a new note
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {groups.map((g) => (
+          <div key={g.label} className="note-group">
+            <div className="note-group-label">{g.label}</div>
+            {g.notes.map((n) => {
+              const i = idx++;
+              return (
+                <div
+                  key={n.id}
+                  className={`note-row${n.id === selectedId ? " active" : ""}`}
+                  style={{ animationDelay: `${Math.min(i, 12) * 22}ms` }}
+                  onClick={() => onOpen(n.id)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    onNoteMenu(e, n);
+                  }}
+                  draggable
+                  onDragStart={(e) => {
+                    dragState.kind = "note";
+                    dragState.id = n.id;
+                    e.dataTransfer.setData(NOTE_MIME, n.id);
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
+                  onDragEnd={() => (dragState.kind = null)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => e.key === "Enter" && onOpen(n.id)}
+                >
+                  <div className="note-row-title">
+                    <Highlight text={n.title || "New Note"} q={query} />
+                  </div>
+                  <div className="note-row-meta">
+                    <span className="note-row-time">{formatListTime(n.updatedAt, now)}</span>
+                    <span className="note-row-preview">
+                      <Highlight text={n.preview || "No additional text"} q={query} />
+                    </span>
+                  </div>
+                  {query && folderName(n.folderId) && <div className="note-row-folder">{folderName(n.folderId)}</div>}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+});

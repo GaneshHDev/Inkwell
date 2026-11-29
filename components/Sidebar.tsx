@@ -1,0 +1,225 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { isDescendant, useStore } from "@/lib/store";
+import type { Folder, View } from "@/lib/types";
+import { IconChevron, IconFolder, IconFolderPlus, IconMore, IconNotes, IconSidebar } from "./Icons";
+
+export const NOTE_MIME = "application/x-inkwell-note";
+export const FOLDER_MIME = "application/x-inkwell-folder";
+
+/** Shared drag state: dataTransfer contents can't be read during dragover. */
+export const dragState: { kind: "note" | "folder" | null; id: string | null } = { kind: null, id: null };
+
+interface Props {
+  view: View;
+  onSelect: (v: View) => void;
+  editingId: string | null;
+  setEditingId: (id: string | null) => void;
+  onFolderMenu: (e: { clientX: number; clientY: number }, folder: Folder) => void;
+  onNewFolder: () => void;
+  onCollapse: () => void;
+}
+
+export function Sidebar({ view, onSelect, editingId, setEditingId, onFolderMenu, onNewFolder, onCollapse }: Props) {
+  const { data, moveNote, moveFolder, renameFolder } = useStore();
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const n of data.notes) if (n.folderId) c[n.folderId] = (c[n.folderId] || 0) + 1;
+    return c;
+  }, [data.notes]);
+
+  const childrenOf = useMemo(() => {
+    const m = new Map<string | null, Folder[]>();
+    for (const f of data.folders) {
+      const k = f.parentId && data.folders.some((p) => p.id === f.parentId) ? f.parentId : null;
+      m.set(k, [...(m.get(k) || []), f]);
+    }
+    for (const list of m.values()) list.sort((a, b) => a.name.localeCompare(b.name));
+    return m;
+  }, [data.folders]);
+
+  // Expand ancestors when a folder is being edited (e.g. a new subfolder).
+  useEffect(() => {
+    if (!editingId) return;
+    const f = data.folders.find((x) => x.id === editingId);
+    if (f?.parentId) setCollapsed((c) => ({ ...c, [f.parentId!]: false }));
+  }, [editingId, data.folders]);
+
+  const canDrop = (targetId: string | null) => {
+    if (dragState.kind === "note") return true;
+    if (dragState.kind === "folder" && dragState.id) {
+      if (targetId === null) return true;
+      return !isDescendant(data.folders, targetId, dragState.id);
+    }
+    return false;
+  };
+
+  const dropProps = (targetId: string | null, key: string) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!canDrop(targetId)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (dropTarget !== key) setDropTarget(key);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDropTarget(null);
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setDropTarget(null);
+      const noteId = e.dataTransfer.getData(NOTE_MIME);
+      const folderId = e.dataTransfer.getData(FOLDER_MIME);
+      if (noteId) moveNote(noteId, targetId);
+      else if (folderId && folderId !== targetId) {
+        moveFolder(folderId, targetId);
+        if (targetId) setCollapsed((c) => ({ ...c, [targetId]: false }));
+      }
+      dragState.kind = null;
+    },
+  });
+
+  const renderFolder = (f: Folder, depth: number): React.ReactNode => {
+    const kids = childrenOf.get(f.id) || [];
+    const open = !collapsed[f.id];
+    const active = view.type === "folder" && view.id === f.id;
+    return (
+      <li key={f.id}>
+        <div
+          className={`side-item${active ? " active" : ""}${dropTarget === f.id ? " drop" : ""}`}
+          style={{ paddingLeft: 10 + depth * 16 }}
+          onClick={() => onSelect({ type: "folder", id: f.id })}
+          onDoubleClick={() => setEditingId(f.id)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            onFolderMenu(e, f);
+          }}
+          draggable={editingId !== f.id}
+          onDragStart={(e) => {
+            dragState.kind = "folder";
+            dragState.id = f.id;
+            e.dataTransfer.setData(FOLDER_MIME, f.id);
+            e.dataTransfer.effectAllowed = "move";
+          }}
+          onDragEnd={() => {
+            dragState.kind = null;
+            setDropTarget(null);
+          }}
+          {...dropProps(f.id, f.id)}
+        >
+          <button
+            className={`disclosure${open ? " open" : ""}${kids.length ? "" : " empty"}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setCollapsed((c) => ({ ...c, [f.id]: open }));
+            }}
+            tabIndex={kids.length ? 0 : -1}
+            aria-label={open ? "Collapse folder" : "Expand folder"}
+          >
+            <IconChevron size={12} />
+          </button>
+          <IconFolder className="side-icon" />
+          {editingId === f.id ? (
+            <RenameInput
+              initial={f.name}
+              onDone={(name) => {
+                if (name !== null) renameFolder(f.id, name);
+                setEditingId(null);
+              }}
+            />
+          ) : (
+            <span className="side-label">{f.name}</span>
+          )}
+          <span className="side-count">{counts[f.id] || ""}</span>
+          <button
+            className="side-more"
+            aria-label="Folder options"
+            onClick={(e) => {
+              e.stopPropagation();
+              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              onFolderMenu({ clientX: r.left, clientY: r.bottom + 4 }, f);
+            }}
+          >
+            <IconMore size={14} />
+          </button>
+        </div>
+        {kids.length > 0 && (
+          <div className={`side-children${open ? " open" : ""}`}>
+            <ul>{kids.map((k) => renderFolder(k, depth + 1))}</ul>
+          </div>
+        )}
+      </li>
+    );
+  };
+
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-top">
+        <div className="brand">
+          <span className="brand-mark" />
+          Inkwell
+        </div>
+        <button className="icon-btn" onClick={onCollapse} title="Hide sidebar" aria-label="Hide sidebar">
+          <IconSidebar />
+        </button>
+      </div>
+
+      <nav className="sidebar-scroll">
+        <div
+          className={`side-item${view.type === "all" ? " active" : ""}${dropTarget === "__all" ? " drop" : ""}`}
+          onClick={() => onSelect({ type: "all" })}
+          {...dropProps(null, "__all")}
+        >
+          <span className="disclosure empty" />
+          <IconNotes className="side-icon" />
+          <span className="side-label">All Notes</span>
+          <span className="side-count">{data.notes.length || ""}</span>
+        </div>
+
+        <div className={`side-heading${dropTarget === "__root" ? " drop" : ""}`} {...dropProps(null, "__root")}>
+          <span>Folders</span>
+          <button className="icon-btn small" onClick={onNewFolder} title="New folder" aria-label="New folder">
+            <IconFolderPlus size={15} />
+          </button>
+        </div>
+        <ul className="folder-tree">{(childrenOf.get(null) || []).map((f) => renderFolder(f, 0))}</ul>
+        {data.folders.length === 0 && (
+          <button className="side-empty" onClick={onNewFolder}>
+            Create your first folder
+          </button>
+        )}
+      </nav>
+    </aside>
+  );
+}
+
+function RenameInput({ initial, onDone }: { initial: string; onDone: (v: string | null) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const finish = (v: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(v);
+  };
+  return (
+    <input
+      ref={ref}
+      className="rename-input"
+      defaultValue={initial}
+      onClick={(e) => e.stopPropagation()}
+      onBlur={(e) => finish(e.currentTarget.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") finish(e.currentTarget.value);
+        if (e.key === "Escape") finish(null);
+      }}
+      aria-label="Folder name"
+    />
+  );
+}
