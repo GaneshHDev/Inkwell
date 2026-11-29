@@ -1,9 +1,10 @@
 "use client";
 
 import { forwardRef, useEffect, useState } from "react";
-import type { Folder, Note } from "@/lib/types";
+import type { Folder, MoodId, Note } from "@/lib/types";
 import { formatTime, monthLabel } from "@/lib/utils";
-import { IconBack, IconClose, IconCompose, IconSearch, IconSidebar } from "./Icons";
+import { IconBack, IconClose, IconCompose, IconEyeOff, IconLock, IconSearch, IconSidebar } from "./Icons";
+import { MoodDot, MoodFilter } from "./Mood";
 import { NOTE_MIME, dragState } from "./Sidebar";
 
 interface Props {
@@ -21,6 +22,10 @@ interface Props {
   onShowSidebar: () => void;
   animKey: string;
   showFolder: boolean;
+  display: (n: Note) => { title: string; preview: string; sealed: boolean };
+  moodFilter: MoodId | null;
+  setMoodFilter: (m: MoodId | null) => void;
+  emptyHint: string;
 }
 
 function Highlight({ text, q }: { text: string; q: string }) {
@@ -37,7 +42,7 @@ function Highlight({ text, q }: { text: string; q: string }) {
 }
 
 export const NoteList = forwardRef<HTMLInputElement, Props>(function NoteList(
-  { title, notes, folders, selectedId, query, setQuery, onOpen, onNew, onNoteMenu, onBack, sidebarCollapsed, onShowSidebar, animKey, showFolder },
+  { title, notes, folders, selectedId, query, setQuery, onOpen, onNew, onNoteMenu, onBack, sidebarCollapsed, onShowSidebar, animKey, showFolder, display, moodFilter, setMoodFilter, emptyHint },
   searchRef,
 ) {
   // Re-render periodically so relative times ("Today", times) stay fresh.
@@ -101,18 +106,21 @@ export const NoteList = forwardRef<HTMLInputElement, Props>(function NoteList(
             </button>
           )}
         </label>
+        <MoodFilter value={moodFilter} onChange={setMoodFilter} />
       </header>
 
       <div className="notelist-scroll" key={animKey}>
         {notes.length === 0 && (
           <div className="empty-state">
             {query ? (
-              <>No notes match “{query}”.</>
+              <>Nothing matches “{query}”.</>
+            ) : moodFilter ? (
+              <>No entries with this mood here.</>
             ) : (
               <>
-                <p>Nothing here yet.</p>
+                <p>{emptyHint}</p>
                 <button className="btn ghost" onClick={onNew}>
-                  Start a new note
+                  Start a new entry
                 </button>
               </>
             )}
@@ -123,6 +131,7 @@ export const NoteList = forwardRef<HTMLInputElement, Props>(function NoteList(
             <div className="note-group-label">{g.label}</div>
             {g.notes.map((n) => {
               const i = idx++;
+              const d = display(n);
               return (
                 <div
                   key={n.id}
@@ -153,12 +162,15 @@ export const NoteList = forwardRef<HTMLInputElement, Props>(function NoteList(
                   </div>
                   <div className="note-body">
                     <div className="note-row-title">
-                      <Highlight text={n.title || "Untitled entry"} q={query} />
+                      {n.locked && <IconLock size={12} className="row-lock" />}
+                      <Highlight text={d.title || "Untitled entry"} q={query} />
                     </div>
-                    <div className="note-row-preview">
-                      <Highlight text={n.preview || "No additional text"} q={query} />
+                    <div className={`note-row-preview${d.sealed ? " sealed" : ""}`}>
+                      <Highlight text={d.preview || "No additional text"} q={query} />
                     </div>
                     <div className="note-row-meta">
+                      <MoodDot mood={n.mood} />
+                      {n.hidden && <IconEyeOff size={11} />}
                       <span>{formatTime(n.createdAt)}</span>
                       {(query || showFolder) && folderName(n.folderId) && (
                         <>

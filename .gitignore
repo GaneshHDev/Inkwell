@@ -5,3 +5,4 @@ preview
 *.tsbuildinfo
 next-env.d.ts
 .env*.local
+.env

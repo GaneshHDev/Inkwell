@@ -4,7 +4,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { greeting } from "@/lib/utils";
 import { isDescendant, useStore } from "@/lib/store";
 import type { Folder, View } from "@/lib/types";
-import { IconChevron, IconFolder, IconFolderPlus, IconMore, IconNotes, IconSidebar } from "./Icons";
+import {
+  IconChevron,
+  IconEyeOff,
+  IconFolder,
+  IconFolderPlus,
+  IconKeyboard,
+  IconLock,
+  IconLogout,
+  IconMore,
+  IconNotes,
+  IconSidebar,
+  IconSpark,
+  IconUnlock,
+} from "./Icons";
+import type { SyncStatus } from "@/lib/sync";
 
 export const NOTE_MIME = "application/x-inkwell-note";
 export const FOLDER_MIME = "application/x-inkwell-folder";
@@ -20,16 +34,54 @@ interface Props {
   onFolderMenu: (e: { clientX: number; clientY: number }, folder: Folder) => void;
   onNewFolder: () => void;
   onCollapse: () => void;
+  streak: number;
+  vaultUnlocked: boolean;
+  onLockNow: () => void;
+  onLockNote: (id: string) => void;
+  onShortcuts: () => void;
+  account: { email: string; status: SyncStatus; onSignOut: () => void } | null;
 }
 
-export function Sidebar({ view, onSelect, editingId, setEditingId, onFolderMenu, onNewFolder, onCollapse }: Props) {
-  const { data, moveNote, moveFolder, renameFolder } = useStore();
+const STATUS_LABEL: Record<SyncStatus, string> = {
+  syncing: "Syncing…",
+  synced: "Synced",
+  offline: "Offline · changes saved here",
+  error: "Sync paused · retrying",
+};
+
+export function Sidebar({
+  view,
+  onSelect,
+  editingId,
+  setEditingId,
+  onFolderMenu,
+  onNewFolder,
+  onCollapse,
+  streak,
+  vaultUnlocked,
+  onLockNow,
+  onLockNote,
+  onShortcuts,
+  account,
+}: Props) {
+  const { data, moveNote, moveFolder, renameFolder, setHidden } = useStore();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [dropTarget, setDropTarget] = useState<string | null>(null);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
-    for (const n of data.notes) if (n.folderId) c[n.folderId] = (c[n.folderId] || 0) + 1;
+    c.__all = 0;
+    c.__hidden = 0;
+    c.__locked = 0;
+    for (const n of data.notes) {
+      if (n.hidden) {
+        c.__hidden++;
+        continue;
+      }
+      c.__all++;
+      if (n.locked) c.__locked++;
+      if (n.folderId) c[n.folderId] = (c[n.folderId] || 0) + 1;
+    }
     return c;
   }, [data.notes]);
 
@@ -49,6 +101,27 @@ export function Sidebar({ view, onSelect, editingId, setEditingId, onFolderMenu,
     const f = data.folders.find((x) => x.id === editingId);
     if (f?.parentId) setCollapsed((c) => ({ ...c, [f.parentId!]: false }));
   }, [editingId, data.folders]);
+
+  const specialDrop = (kind: "hidden" | "locked") => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (dragState.kind !== "note") return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (dropTarget !== kind) setDropTarget(kind);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDropTarget(null);
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setDropTarget(null);
+      const id = e.dataTransfer.getData(NOTE_MIME);
+      if (!id) return;
+      if (kind === "hidden") setHidden(id, true);
+      else onLockNote(id);
+      dragState.kind = null;
+    },
+  });
 
   const canDrop = (targetId: string | null) => {
     if (dragState.kind === "note") return true;
@@ -184,7 +257,16 @@ export function Sidebar({ view, onSelect, editingId, setEditingId, onFolderMenu,
           <span className="disclosure empty" />
           <IconNotes className="side-icon" />
           <span className="side-label">All Notes</span>
-          <span className="side-count">{data.notes.length || ""}</span>
+          <span className="side-count">{counts.__all || ""}</span>
+        </div>
+        <div
+          className={`side-item${view.type === "streak" ? " active" : ""}`}
+          onClick={() => onSelect({ type: "streak" })}
+        >
+          <span className="disclosure empty" />
+          <IconSpark className="side-icon" />
+          <span className="side-label">Writing streak</span>
+          {streak > 0 && <span className="streak-badge">{streak}</span>}
         </div>
 
         <div className={`side-heading${dropTarget === "__root" ? " drop" : ""}`} {...dropProps(null, "__root")}>
@@ -199,7 +281,70 @@ export function Sidebar({ view, onSelect, editingId, setEditingId, onFolderMenu,
             Create your first folder
           </button>
         )}
+
+        <div className="side-heading">
+          <span>Private</span>
+          {vaultUnlocked && (
+            <button className="lock-now" onClick={onLockNow} title="Lock all locked entries now">
+              <IconUnlock size={13} /> Lock now
+            </button>
+          )}
+        </div>
+        <div
+          className={`side-item${view.type === "hidden" ? " active" : ""}${dropTarget === "hidden" ? " drop" : ""}`}
+          onClick={() => onSelect({ type: "hidden" })}
+          {...specialDrop("hidden")}
+        >
+          <span className="disclosure empty" />
+          <IconEyeOff className="side-icon muted-icon" />
+          <span className="side-label">Hidden</span>
+          <span className="side-count">{counts.__hidden || ""}</span>
+        </div>
+        <div
+          className={`side-item${view.type === "locked" ? " active" : ""}${dropTarget === "locked" ? " drop" : ""}`}
+          onClick={() => onSelect({ type: "locked" })}
+          {...specialDrop("locked")}
+        >
+          <span className="disclosure empty" />
+          <IconLock className="side-icon muted-icon" />
+          <span className="side-label">Locked</span>
+          <span className="side-count">{counts.__locked || ""}</span>
+        </div>
       </nav>
+
+      <footer className="side-foot">
+        {account ? (
+          <>
+            <div className="account">
+              <div className="account-email" title={account.email}>
+                {account.email}
+              </div>
+              <div className={`sync-status s-${account.status}`}>
+                <span className="sync-dot" />
+                {STATUS_LABEL[account.status]}
+              </div>
+            </div>
+            <button className="icon-btn small" onClick={onShortcuts} title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
+              <IconKeyboard size={15} />
+            </button>
+            <button className="icon-btn small" onClick={account.onSignOut} title="Sign out" aria-label="Sign out">
+              <IconLogout size={15} />
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="account">
+              <div className="sync-status s-offline">
+                <span className="sync-dot" />
+                Saved on this device
+              </div>
+            </div>
+            <button className="icon-btn small" onClick={onShortcuts} title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
+              <IconKeyboard size={15} />
+            </button>
+          </>
+        )}
+      </footer>
     </aside>
   );
 }

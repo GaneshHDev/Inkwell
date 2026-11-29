@@ -119,3 +119,10 @@ export function promptFor(id: string) {
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
   return PROMPTS[Math.abs(h) % PROMPTS.length];
 }
+
+/** Local calendar day as YYYY-MM-DD. */
+export function dayKey(ts: number) {
+  const d = new Date(ts);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}

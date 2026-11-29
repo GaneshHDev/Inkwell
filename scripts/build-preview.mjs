@@ -18,7 +18,12 @@ const out = await build({
   format: "iife",
   jsx: "automatic",
   alias: { "@": root },
-  define: { "process.env.NODE_ENV": '"production"' },
+  define: {
+    "process.env.NODE_ENV": '"production"',
+    // The preview always runs offline, with demo data.
+    "process.env.NEXT_PUBLIC_SUPABASE_URL": '""',
+    "process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY": '""',
+  },
   target: "es2020",
 });
 const js = out.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");

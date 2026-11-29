@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "@/lib/store";
-import type { Note } from "@/lib/types";
-import { promptFor } from "@/lib/utils";
+import type { MoodId, Note } from "@/lib/types";
+import { moodById } from "@/lib/moods";
+import { formatLongDate, formatTime, promptFor } from "@/lib/utils";
+import { MoodPicker } from "./Mood";
 import { CornerClock } from "./CornerClock";
 import {
   IconBack,
@@ -13,11 +15,12 @@ import {
   IconHeading,
   IconItalic,
   IconList,
-  IconMove,
+  IconLock,
+  IconMore,
+  IconUnlock,
   IconNumbered,
   IconQuote,
   IconStrike,
-  IconTrash,
   IconUnderline,
 } from "./Icons";
 
@@ -26,24 +29,43 @@ const EMPTY_HTML = "<div><br></div>";
 
 interface Props {
   note: Note;
+  /** The entry's HTML (decrypted, for locked entries). */
+  content: string;
+  /** Persist new HTML. Locked entries are encrypted before they're stored. */
+  onSave: (id: string, html: string) => void;
   folderName: string;
   autoFocus: boolean;
   onBack: () => void;
-  onDelete: () => void;
   onMoveMenu: (e: { clientX: number; clientY: number }) => void;
+  onMore: (e: { clientX: number; clientY: number }) => void;
+  onToggleLock: () => void;
+  onMood: (m: MoodId | null) => void;
   focus: boolean;
   onToggleFocus: () => void;
 }
 
 type Fmt = "bold" | "italic" | "underline" | "strikeThrough" | "ul" | "ol" | "check" | "h2" | "quote";
 
-export function Editor({ note, folderName, autoFocus, onBack, onDelete, onMoveMenu, focus, onToggleFocus }: Props) {
-  const { data, updateNote, setSettings } = useStore();
+export function Editor({
+  note,
+  content,
+  onSave,
+  folderName,
+  autoFocus,
+  onBack,
+  onMoveMenu,
+  onMore,
+  onToggleLock,
+  onMood,
+  focus,
+  onToggleFocus,
+}: Props) {
+  const { data, setSettings } = useStore();
   const ref = useRef<HTMLDivElement>(null);
   const pending = useRef<{ id: string; html: string } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [saving, setSaving] = useState(false);
-  const [empty, setEmpty] = useState(!note.content);
+  const [empty, setEmpty] = useState(!content);
   const [active, setActive] = useState<Partial<Record<Fmt, boolean>>>({});
   const [typing, setTyping] = useState(false);
 
@@ -52,15 +74,15 @@ export function Editor({ note, folderName, autoFocus, onBack, onDelete, onMoveMe
     timer.current = null;
     const p = pending.current;
     pending.current = null;
-    if (p) updateNote(p.id, p.html);
+    if (p) onSave(p.id, p.html);
     setSaving(false);
-  }, [updateNote]);
+  }, [onSave]);
 
   // Load the note into the editable surface whenever a different note opens.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.innerHTML = note.content || EMPTY_HTML;
+    el.innerHTML = content || EMPTY_HTML;
     setEmpty(!el.textContent?.trim());
     if (autoFocus) {
       el.focus();
@@ -74,6 +96,17 @@ export function Editor({ note, folderName, autoFocus, onBack, onDelete, onMoveMe
     return flush;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note.id]);
+
+  // Pick up changes made elsewhere (another device), unless you're mid-edit here.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || pending.current || document.activeElement === el) return;
+    const current = el.innerHTML.replace(/ data-cur="[^"]*"/g, "");
+    if ((content || "") !== current && !(content === "" && current === EMPTY_HTML)) {
+      el.innerHTML = content || EMPTY_HTML;
+      setEmpty(!el.textContent?.trim());
+    }
+  }, [content]);
 
   useEffect(() => {
     try {
@@ -242,7 +275,17 @@ export function Editor({ note, folderName, autoFocus, onBack, onDelete, onMoveMe
       <div className={`editor-stage cc-${data.settings.widgetCorner.startsWith("top") ? "top" : "bottom"}`}>
         <div className="editor-scroll">
           <div className="editor-column" key={note.id}>
+            <div className="print-meta">
+              {formatLongDate(note.createdAt)} at {formatTime(note.createdAt)}
+              {moodById(note.mood) ? ` · Feeling ${moodById(note.mood)!.label.toLowerCase()}` : ""}
+            </div>
             <div className="eyebrow">
+              <MoodPicker mood={note.mood} onChange={onMood} />
+              {note.locked && (
+                <span className="eyebrow-lock">
+                  <IconLock size={12} /> Encrypted
+                </span>
+              )}
               <button
                 className="eyebrow-folder"
                 onClick={(e) => {
@@ -324,18 +367,28 @@ export function Editor({ note, folderName, autoFocus, onBack, onDelete, onMoveMe
             <IconFocus />
           </button>
           <button
+            className={`tool${note.locked ? " on" : ""}`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              flush();
+              onToggleLock();
+            }}
+            title={note.locked ? "Remove lock" : "Lock entry (⌘/Ctrl + L)"}
+            aria-label={note.locked ? "Remove lock" : "Lock entry"}
+          >
+            {note.locked ? <IconLock /> : <IconUnlock />}
+          </button>
+          <button
             className="tool"
             onClick={(e) => {
+              flush();
               const r = e.currentTarget.getBoundingClientRect();
-              onMoveMenu({ clientX: r.left, clientY: r.top - 8 });
+              onMore({ clientX: r.left - 150, clientY: r.top - 8 });
             }}
-            title="Move to folder"
-            aria-label="Move to folder"
+            title="More"
+            aria-label="More actions"
           >
-            <IconMove />
-          </button>
-          <button className="tool" onClick={onDelete} title="Delete entry" aria-label="Delete entry">
-            <IconTrash />
+            <IconMore />
           </button>
         </div>
 

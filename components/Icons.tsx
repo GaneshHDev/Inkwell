@@ -105,3 +105,52 @@ export const IconFocus = make(
     <circle cx="12" cy="12" r="2.5" />
   </>,
 );
+export const IconLock = make(
+  <>
+    <rect x="5" y="10.5" width="14" height="10" rx="2.5" />
+    <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" />
+  </>,
+);
+export const IconUnlock = make(
+  <>
+    <rect x="5" y="10.5" width="14" height="10" rx="2.5" />
+    <path d="M8 10.5V8a4 4 0 0 1 7.6-1.7" />
+  </>,
+);
+export const IconEyeOff = make(
+  <>
+    <path d="M10.6 5.2A9.7 9.7 0 0 1 12 5c5 0 8.5 4.5 9.5 7-.4 1-1.2 2.3-2.4 3.5M6.6 6.6C4.4 8 3 10.2 2.5 12c1 2.5 4.5 7 9.5 7 1.8 0 3.4-.6 4.7-1.4" />
+    <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18" />
+  </>,
+);
+export const IconEye = make(
+  <>
+    <path d="M2.5 12C3.5 9.5 7 5 12 5s8.5 4.5 9.5 7c-1 2.5-4.5 7-9.5 7s-8.5-4.5-9.5-7z" />
+    <circle cx="12" cy="12" r="3" />
+  </>,
+);
+export const IconSpark = make(<path d="M12 3c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6zM18.5 15.5c.3 1.6 1 2.3 2.5 2.5-1.5.3-2.2 1-2.5 2.5-.3-1.5-1-2.2-2.5-2.5 1.5-.2 2.2-.9 2.5-2.5z" />);
+export const IconDownload = make(<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />);
+export const IconFile = make(
+  <>
+    <path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3.5V8h4.5M9 13h6M9 16.5h4" />
+  </>,
+);
+export const IconLogout = make(<path d="M14 4h3.5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H14M10 8l-4 4 4 4M6 12h10" />);
+export const IconKeyboard = make(
+  <>
+    <rect x="3" y="6" width="18" height="12" rx="2.5" />
+    <path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8" />
+  </>,
+);
+export function IconGoogle({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.9-5.5 3.9-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.3 14.6 2.3 12 2.3 6.7 2.3 2.4 6.6 2.4 11.9s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-1.6z" />
+      <path fill="#FBBC05" d="M2.4 11.9c0 1.5.4 3 1 4.3l3.4-2.6c-.2-.5-.3-1.1-.3-1.7s.1-1.2.3-1.7L3.4 7.6c-.6 1.3-1 2.8-1 4.3z" />
+      <path fill="#34A853" d="M12 21.5c2.6 0 4.8-.9 6.4-2.4l-3.1-2.4c-.8.6-1.9 1-3.3 1-2.5 0-4.6-1.7-5.3-4l-3.4 2.6c1.6 3.1 4.9 5.2 8.7 5.2z" />
+      <path fill="#4285F4" d="M21.2 12.1c0-.6-.1-1.1-.2-1.6H12v3.9h5.5c-.3 1.3-1 2.3-2.2 3l3.1 2.4c1.8-1.7 2.8-4.2 2.8-7.7z" />
+    </svg>
+  );
+}

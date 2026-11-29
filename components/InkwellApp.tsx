@@ -1,39 +1,148 @@
 "use client";
 
+import type { Session } from "@supabase/supabase-js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { downloadText, noteMarkdown, printNote, slugify } from "@/lib/export";
 import { StoreProvider, useStore } from "@/lib/store";
-import type { Folder, Note, View } from "@/lib/types";
+import { cloudEnabled, supabase } from "@/lib/supabase";
+import { useCloudSync, type SyncStatus } from "@/lib/sync";
+import type { Folder, MoodId, Note, View } from "@/lib/types";
 import { htmlToLines } from "@/lib/utils";
+import { displayOf, useVault, VaultProvider } from "@/lib/vault";
+import { AuthScreen } from "./AuthScreen";
 import { Editor } from "./Editor";
-import { IconCompose, IconFolder, IconFolderPlus, IconNotes, IconPencil, IconTrash } from "./Icons";
+import {
+  IconBack,
+  IconCompose,
+  IconDownload,
+  IconEye,
+  IconEyeOff,
+  IconFile,
+  IconFolder,
+  IconFolderPlus,
+  IconLock,
+  IconMove,
+  IconNotes,
+  IconPencil,
+  IconTrash,
+  IconUnlock,
+} from "./Icons";
+import { computeStreaks, Insights } from "./Insights";
+import { CreatePassphraseModal, LockScreen, UnlockModal } from "./Lock";
 import { NoteList } from "./NoteList";
 import { ContextMenu, MenuItem, Modal, Toast } from "./Overlays";
 import { Sidebar } from "./Sidebar";
 
 type MobileView = "sidebar" | "list" | "editor";
+type Account = { email: string; status: SyncStatus; onSignOut: () => void } | null;
+
+/* ───────────── Entry points: local-only or signed-in cloud mode ───────────── */
 
 export default function InkwellApp() {
+  return cloudEnabled ? <CloudApp /> : <LocalApp />;
+}
+
+function LocalApp() {
   return (
-    <StoreProvider>
-      <Shell />
+    <StoreProvider storageKey="inkwell:v1" seedDemo>
+      <VaultProvider>
+        <Shell account={null} />
+      </VaultProvider>
     </StoreProvider>
   );
 }
 
-function Shell() {
+function CloudApp() {
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [recovery, setRecovery] = useState(false);
+
+  useEffect(() => {
+    const sb = supabase();
+    sb.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data } = sb.auth.onAuthStateChange((event, s) => {
+      setSession(s);
+      if (event === "PASSWORD_RECOVERY") setRecovery(true);
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  if (session === undefined) return <div className="boot" />;
+  if (session && recovery) return <AuthScreen initialMode="reset" onResetDone={() => setRecovery(false)} />;
+  if (!session) return <AuthScreen />;
+  const user = session.user;
+  return (
+    <StoreProvider key={user.id} storageKey={`inkwell:v2:${user.id}`} seedDemo={false}>
+      <VaultProvider>
+        <CloudShell userId={user.id} email={user.email || "Signed in"} />
+      </VaultProvider>
+    </StoreProvider>
+  );
+}
+
+function CloudShell({ userId, email }: { userId: string; email: string }) {
+  const status = useCloudSync(userId);
   const store = useStore();
+  const [asking, setAsking] = useState(false);
+
+  const signOut = useCallback(async () => {
+    // Clear this device's copy so the next person on it can't read your entries.
+    store.wipe();
+    try {
+      localStorage.removeItem(`inkwell:pushed:${userId}`);
+    } catch {}
+    await supabase().auth.signOut();
+  }, [store, userId]);
+
+  return (
+    <>
+      <Shell account={{ email, status, onSignOut: () => (status === "synced" ? void signOut() : setAsking(true)) }} />
+      {asking && (
+        <Modal
+          title="Sign out before everything has synced?"
+          onClose={() => setAsking(false)}
+          actions={
+            <>
+              <button className="btn ghost" onClick={() => setAsking(false)}>
+                Stay signed in
+              </button>
+              <button className="btn danger" onClick={() => void signOut()}>
+                Sign out anyway
+              </button>
+            </>
+          }
+        >
+          Some recent changes haven’t reached the cloud yet. Signing out now removes them from this device, and they’ll be
+          lost.
+        </Modal>
+      )}
+    </>
+  );
+}
+
+/* ───────────── The app ───────────── */
+
+type Pending = { kind: "lock" | "lockNew"; id: string };
+
+function Shell({ account }: { account: Account }) {
+  const store = useStore();
+  const vault = useVault();
   const { data, ready } = store;
   const [view, setView] = useState<View>({ type: "all" });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusNew, setFocusNew] = useState(false);
   const [query, setQuery] = useState("");
+  const [moodFilter, setMoodFilter] = useState<MoodId | null>(null);
   const [editingFolder, setEditingFolder] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [confirm, setConfirm] = useState<Folder | null>(null);
   const [toast, setToast] = useState<{ message: string; action?: string; onAction?: () => void } | null>(null);
   const [mobile, setMobile] = useState<MobileView>("list");
   const [focus, setFocus] = useState(false);
+  const [dialog, setDialog] = useState<"create" | "unlock" | "shortcuts" | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const vaultRef = useRef(vault);
+  vaultRef.current = vault;
   const closeToast = useCallback(() => setToast(null), []);
   const closeMenu = useCallback(() => setMenu(null), []);
 
@@ -52,42 +161,73 @@ function Shell() {
     [data.folders],
   );
 
-  // If the current folder disappears (deleted), fall back to All Notes.
+  /** Plain HTML of an entry, decrypting locked ones when the vault is open. */
+  const htmlOf = useCallback((n: Note) => (n.locked ? (vault.plain[n.id]?.html ?? "") : n.content), [vault.plain]);
+
   useEffect(() => {
     if (view.type === "folder" && ready && !data.folders.some((f) => f.id === view.id)) setView({ type: "all" });
   }, [data.folders, view, ready]);
 
-  const visibleNotes = useMemo(() => {
-    let list = data.notes;
-    const q = query.trim().toLowerCase();
-    if (q) {
-      list = list.filter((n) => (n.title + "\n" + htmlToLines(n.content).join("\n")).toLowerCase().includes(q));
-    } else if (view.type === "folder") {
-      list = list.filter((n) => n.folderId === view.id);
+  // Search index: lowercased text per entry (locked entries only while unlocked).
+  const searchIndex = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const n of data.notes) {
+      const html = n.locked ? vault.plain[n.id]?.html : n.content;
+      m.set(n.id, html ? htmlToLines(html).join("\n").toLowerCase() : "");
     }
+    return m;
+  }, [data.notes, vault.plain]);
+
+  const visibleNotes = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    let list = data.notes;
+    if (view.type === "hidden") list = list.filter((n) => n.hidden);
+    else {
+      list = list.filter((n) => !n.hidden);
+      if (!q && view.type === "folder") list = list.filter((n) => n.folderId === view.id);
+      if (!q && view.type === "locked") list = list.filter((n) => n.locked);
+    }
+    if (q) list = list.filter((n) => searchIndex.get(n.id)?.includes(q));
+    if (moodFilter) list = list.filter((n) => n.mood === moodFilter);
     return [...list].sort((a, b) => b.createdAt - a.createdAt);
-  }, [data.notes, view, query]);
+  }, [data.notes, view, query, moodFilter, searchIndex]);
 
   const selected = data.notes.find((n) => n.id === selectedId) || null;
 
-  // Pick a sensible note when the visible list changes and nothing valid is selected.
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || view.type === "streak") return;
     if (selectedId && visibleNotes.some((n) => n.id === selectedId)) return;
     if (selectedId && query) return;
     setSelectedId(visibleNotes[0]?.id ?? null);
     setFocusNew(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, view, visibleNotes.length]);
+  }, [ready, view, visibleNotes.length, moodFilter]);
 
-  /** Quietly discard a note that was created but never written in. */
+  /** Run a pending lock as soon as the vault is open (right after setup or unlock). */
+  useEffect(() => {
+    if (!pending || !vault.unlocked) return;
+    const p = pending;
+    setPending(null);
+    const n = store.dataRef.current.notes.find((x) => x.id === p.id);
+    if (!n || n.locked) return;
+    void vault.lockNote(n.id, n.content).then(() => {
+      if (p.kind === "lock") setToast({ message: "Entry locked and encrypted." });
+    });
+  }, [pending, vault, store]);
+
+  const requireVault = useCallback((p: Pending) => {
+    setPending(p);
+    const v = vaultRef.current;
+    if (!v.unlocked) setDialog(v.hasVault ? "unlock" : "create");
+  }, []);
+
   const discardIfEmpty = useCallback(
     (id: string | null) => {
       if (!id) return;
-      const n = data.notes.find((x) => x.id === id);
-      if (n && !n.content && !n.title) store.deleteNote(id);
+      const n = store.dataRef.current.notes.find((x) => x.id === id);
+      if (n && !n.locked && !n.content && !n.title) store.deleteNote(id);
     },
-    [data.notes, store],
+    [store],
   );
 
   const openNote = useCallback(
@@ -102,20 +242,27 @@ function Shell() {
 
   const newNote = useCallback(() => {
     discardIfEmpty(selectedId);
-    const folderId = view.type === "folder" ? view.id : null;
-    const id = store.createNote(folderId);
+    let target = view;
+    if (view.type === "streak") {
+      target = { type: "all" };
+      setView(target);
+    }
+    const id = store.createNote(target.type === "folder" ? target.id : null, { hidden: target.type === "hidden" });
     setQuery("");
+    setMoodFilter(null);
     setSelectedId(id);
     setFocusNew(true);
     setMobile("editor");
-  }, [view, store, selectedId, discardIfEmpty]);
+    if (target.type === "locked") requireVault({ kind: "lockNew", id });
+  }, [view, store, selectedId, discardIfEmpty, requireVault]);
 
   const selectView = (v: View) => {
     discardIfEmpty(selectedId);
     setView(v);
     setQuery("");
     setSelectedId(null);
-    setMobile("list");
+    setFocus(false);
+    setMobile(v.type === "streak" ? "list" : "list");
   };
 
   const newFolder = (parentId: string | null = null) => {
@@ -133,9 +280,9 @@ function Shell() {
         setSelectedId(next?.id ?? null);
         setMobile("list");
       }
-      if (note.content)
+      if (note.content || note.locked)
         setToast({
-          message: `Deleted “${note.title || "New Note"}”`,
+          message: `Deleted “${displayOf(note, vault.plain).title || "Untitled entry"}”`,
           action: "Undo",
           onAction: () => {
             store.restoreNote(note);
@@ -143,8 +290,36 @@ function Shell() {
           },
         });
     },
-    [visibleNotes, store, selectedId],
+    [visibleNotes, store, selectedId, vault.plain],
   );
+
+  const toggleLock = useCallback(
+    (note: Note) => {
+      if (!note.locked) return requireVault({ kind: "lock", id: note.id });
+      const v = vaultRef.current;
+      if (!v.unlocked) return setDialog("unlock");
+      void v.removeLock(note.id).then(() => setToast({ message: "Lock removed. This entry is no longer encrypted." }));
+    },
+    [requireVault],
+  );
+
+  const toggleHidden = useCallback(
+    (note: Note) => {
+      store.setHidden(note.id, !note.hidden);
+      setToast({
+        message: note.hidden ? "Entry is visible again." : "Entry hidden. You’ll find it under Hidden.",
+        action: "Undo",
+        onAction: () => store.setHidden(note.id, note.hidden),
+      });
+    },
+    [store],
+  );
+
+  const exportNote = (note: Note, kind: "md" | "pdf") => {
+    const title = displayOf(note, vault.plain).title || "Untitled entry";
+    if (kind === "md") downloadText(`${slugify(title)}.md`, noteMarkdown(note, htmlOf(note)));
+    else printNote(title);
+  };
 
   const moveMenuItems = (note: Note): MenuItem[] => {
     const items: MenuItem[] = [
@@ -173,18 +348,50 @@ function Shell() {
     return items;
   };
 
+  const noteActions = (note: Note, at: { x: number; y: number }, withMove: boolean): MenuItem[] => [
+    ...(withMove
+      ? moveMenuItems(note)
+      : [
+          {
+            label: "Move to…",
+            icon: <IconMove size={14} />,
+            onSelect: () => setTimeout(() => setMenu({ ...at, items: moveMenuItems(note) })),
+          },
+        ]),
+    { separator: true, label: "" },
+    note.hidden
+      ? { label: "Unhide", icon: <IconEye size={14} />, onSelect: () => toggleHidden(note) }
+      : { label: "Hide", icon: <IconEyeOff size={14} />, onSelect: () => toggleHidden(note) },
+    note.locked
+      ? { label: "Remove Lock", icon: <IconUnlock size={14} />, onSelect: () => toggleLock(note) }
+      : { label: "Lock", icon: <IconLock size={14} />, onSelect: () => toggleLock(note) },
+    ...(!note.locked || vault.unlocked
+      ? [
+          { separator: true, label: "" },
+          { label: "Export as Markdown", icon: <IconDownload size={14} />, onSelect: () => exportNote(note, "md") },
+          { label: "Export as PDF", icon: <IconFile size={14} />, onSelect: () => exportNote(note, "pdf") },
+        ]
+      : []),
+    { separator: true, label: "" },
+    { label: "Delete Entry", icon: <IconTrash size={14} />, danger: true, onSelect: () => deleteNote(note) },
+  ];
+
   const folderMenu = (e: { clientX: number; clientY: number }, f: Folder) =>
     setMenu({
       x: e.clientX,
       y: e.clientY,
       items: [
-        { label: "New Note Here", icon: <IconCompose size={14} />, onSelect: () => {
-          setView({ type: "folder", id: f.id });
-          const id = store.createNote(f.id);
-          setSelectedId(id);
-          setFocusNew(true);
-          setMobile("editor");
-        } },
+        {
+          label: "New Entry Here",
+          icon: <IconCompose size={14} />,
+          onSelect: () => {
+            setView({ type: "folder", id: f.id });
+            const id = store.createNote(f.id);
+            setSelectedId(id);
+            setFocusNew(true);
+            setMobile("editor");
+          },
+        },
         { label: "New Subfolder", icon: <IconFolderPlus size={14} />, onSelect: () => newFolder(f.id) },
         { label: "Rename", icon: <IconPencil size={14} />, onSelect: () => setEditingFolder(f.id) },
         ...(f.parentId
@@ -195,21 +402,21 @@ function Shell() {
       ],
     });
 
-  const noteMenu = (e: { clientX: number; clientY: number }, n: Note) =>
-    setMenu({
-      x: e.clientX,
-      y: e.clientY,
-      items: [
-        ...moveMenuItems(n),
-        { separator: true, label: "" },
-        { label: "Delete Note", icon: <IconTrash size={14} />, danger: true, onSelect: () => deleteNote(n) },
-      ],
-    });
+  const onSave = useCallback(
+    (id: string, html: string) => {
+      const n = store.dataRef.current.notes.find((x) => x.id === id);
+      if (!n) return;
+      if (n.locked) void vaultRef.current.saveLocked(id, html);
+      else store.updateNote(id, html);
+    },
+    [store],
+  );
 
   // Global keyboard shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
+      const modal = !!document.querySelector(".modal");
       if (e.altKey && !mod && e.code === "KeyN") {
         e.preventDefault();
         newNote();
@@ -218,24 +425,56 @@ function Shell() {
         setMobile("list");
         searchRef.current?.focus();
         searchRef.current?.select();
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        if (selected && !modal) toggleLock(selected);
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "h") {
+        e.preventDefault();
+        if (selected && !modal) toggleHidden(selected);
       } else if (mod && e.key === ".") {
         e.preventDefault();
-        setFocus((f) => !f);
-      } else if (e.key === "Escape" && focus && !document.querySelector(".menu, .modal")) {
+        if (view.type !== "streak") setFocus((f) => !f);
+      } else if (mod && e.key === "/") {
+        e.preventDefault();
+        setDialog((d) => (d === "shortcuts" ? null : "shortcuts"));
+      } else if (e.key === "Escape" && focus && !modal && !document.querySelector(".menu")) {
         setFocus(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [newNote, focus]);
+  }, [newNote, focus, selected, toggleLock, toggleHidden, view.type]);
+
+  const streak = useMemo(() => computeStreaks(data.activity).current, [data.activity]);
 
   if (!ready) return <div className="boot" />;
 
-  const viewTitle = view.type === "all" ? "All Notes" : data.folders.find((f) => f.id === view.id)?.name || "Notes";
+  const viewTitle =
+    view.type === "all"
+      ? "All Notes"
+      : view.type === "hidden"
+        ? "Hidden"
+        : view.type === "locked"
+          ? "Locked"
+          : view.type === "streak"
+            ? "Writing streak"
+            : data.folders.find((f) => f.id === view.id)?.name || "Notes";
+  const emptyHint =
+    view.type === "hidden"
+      ? "Hidden entries stay out of All Notes and your folders. Hide one from its ⋯ menu."
+      : view.type === "locked"
+        ? "Locked entries are encrypted with your passphrase. Lock one with ⌘/Ctrl + L."
+        : "Nothing here yet.";
   const collapsed = data.settings.sidebarCollapsed;
+  const sealed = !!selected?.locked && !vault.unlocked;
+  const decrypting = !!selected?.locked && vault.unlocked && vault.plain[selected.id] === undefined;
 
   return (
-    <div className={`app m-${mobile}${collapsed ? " sidebar-collapsed" : ""}${focus && selected ? " focus-mode" : ""}`}>
+    <div
+      className={`app m-${mobile}${collapsed ? " sidebar-collapsed" : ""}${
+        focus && selected && view.type !== "streak" ? " focus-mode" : ""
+      }`}
+    >
       <div className="pane pane-sidebar">
         <Sidebar
           view={view}
@@ -245,60 +484,110 @@ function Shell() {
           onFolderMenu={folderMenu}
           onNewFolder={() => newFolder(null)}
           onCollapse={() => store.setSettings({ sidebarCollapsed: true })}
+          streak={streak}
+          vaultUnlocked={vault.unlocked}
+          onLockNow={() => {
+            vault.lockNow();
+            setToast({ message: "Locked entries are locked again." });
+          }}
+          onLockNote={(id) => requireVault({ kind: "lock", id })}
+          onShortcuts={() => setDialog("shortcuts")}
+          account={account}
         />
       </div>
-      <div className="pane pane-list">
-        <NoteList
-          ref={searchRef}
-          title={viewTitle}
-          notes={visibleNotes}
-          folders={data.folders}
-          selectedId={selectedId}
-          query={query}
-          setQuery={setQuery}
-          onOpen={openNote}
-          onNew={newNote}
-          onNoteMenu={noteMenu}
-          onBack={() => setMobile("sidebar")}
-          sidebarCollapsed={collapsed}
-          onShowSidebar={() => store.setSettings({ sidebarCollapsed: false })}
-          animKey={view.type === "all" ? "all" : view.id}
-          showFolder={view.type === "all"}
-        />
-      </div>
-      <div className="pane pane-editor">
-        {selected ? (
-          <Editor
-            key={selected.id}
-            note={selected}
-            folderName={folderPath(selected.folderId) || "No folder"}
-            autoFocus={focusNew}
-            onBack={() => {
-              discardIfEmpty(selected.id);
-              setMobile("list");
-            }}
-            onDelete={() => deleteNote(selected)}
-            onMoveMenu={(e) => setMenu({ x: e.clientX, y: e.clientY, items: moveMenuItems(selected) })}
-            focus={focus}
-            onToggleFocus={() => setFocus((f) => !f)}
-          />
-        ) : (
-          <div className="editor-empty">
-            <div className="editor-empty-inner">
-              <div className="brand-mark large" />
-              <p>Pick an entry, or start a fresh page.</p>
-              <button className="btn" onClick={newNote}>
-                New entry
-              </button>
-              <div className="shortcut-hints">
-                <span><kbd>Alt</kbd><kbd>N</kbd> new note</span>
-                <span><kbd>⌘/Ctrl</kbd><kbd>K</kbd> search</span>
-                <span><kbd>⌘/Ctrl</kbd><kbd>.</kbd> focus</span>
-              </div>
-            </div>
+
+      {view.type === "streak" ? (
+        <div className="pane pane-list pane-wide">
+          <Insights data={data} onBack={() => setMobile("sidebar")} onWrite={newNote} />
+        </div>
+      ) : (
+        <>
+          <div className="pane pane-list">
+            <NoteList
+              ref={searchRef}
+              title={viewTitle}
+              notes={visibleNotes}
+              folders={data.folders}
+              selectedId={selectedId}
+              query={query}
+              setQuery={setQuery}
+              onOpen={openNote}
+              onNew={newNote}
+              onNoteMenu={(e, n) =>
+                setMenu({ x: e.clientX, y: e.clientY, items: noteActions(n, { x: e.clientX, y: e.clientY }, true) })
+              }
+              onBack={() => setMobile("sidebar")}
+              sidebarCollapsed={collapsed}
+              onShowSidebar={() => store.setSettings({ sidebarCollapsed: false })}
+              animKey={view.type === "folder" ? view.id : view.type}
+              showFolder={view.type !== "folder"}
+              display={(n) => displayOf(n, vault.plain)}
+              moodFilter={moodFilter}
+              setMoodFilter={setMoodFilter}
+              emptyHint={emptyHint}
+            />
           </div>
-        )}
-      </div>
+          <div className="pane pane-editor">
+            {selected && sealed ? (
+              <div className="sealed-wrap">
+                <header className="mobile-bar mobile-only">
+                  <button className="icon-btn" onClick={() => setMobile("list")} aria-label="Back to entries">
+                    <IconBack />
+                  </button>
+                </header>
+                <LockScreen key={selected.id} />
+              </div>
+            ) : selected && !decrypting ? (
+              <Editor
+                key={selected.id}
+                note={selected}
+                content={htmlOf(selected)}
+                onSave={onSave}
+                folderName={folderPath(selected.folderId) || "No folder"}
+                autoFocus={focusNew}
+                onBack={() => {
+                  discardIfEmpty(selected.id);
+                  setMobile("list");
+                }}
+                onMoveMenu={(e) => setMenu({ x: e.clientX, y: e.clientY, items: moveMenuItems(selected) })}
+                onMore={(e) =>
+                  setMenu({
+                    x: e.clientX,
+                    y: e.clientY,
+                    items: noteActions(selected, { x: e.clientX, y: e.clientY }, false),
+                  })
+                }
+                onToggleLock={() => toggleLock(selected)}
+                onMood={(m) => store.setMood(selected.id, m)}
+                focus={focus}
+                onToggleFocus={() => setFocus((f) => !f)}
+              />
+            ) : selected ? (
+              <div className="editor-empty" />
+            ) : (
+              <div className="editor-empty">
+                <div className="editor-empty-inner">
+                  <div className="brand-mark large" />
+                  <p>Pick an entry, or start a fresh page.</p>
+                  <button className="btn" onClick={newNote}>
+                    New entry
+                  </button>
+                  <div className="shortcut-hints">
+                    <span>
+                      <kbd>Alt</kbd>
+                      <kbd>N</kbd> new entry
+                    </span>
+                    <span>
+                      <kbd>⌘/Ctrl</kbd>
+                      <kbd>/</kbd> all shortcuts
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </>
+      )}
 
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
       {confirm && (
@@ -323,11 +612,67 @@ function Shell() {
             </>
           }
         >
-          Its notes and subfolders won’t be deleted. They’ll move up to{" "}
+          Its entries and subfolders won’t be deleted. They’ll move up to{" "}
           {confirm.parentId ? `“${folderPath(confirm.parentId)}”` : "All Notes"}.
         </Modal>
       )}
+      {dialog === "create" && (
+        <CreatePassphraseModal
+          onDone={() => setDialog(null)}
+          onClose={() => {
+            setDialog(null);
+            setPending(null);
+          }}
+        />
+      )}
+      {dialog === "unlock" && (
+        <UnlockModal
+          onDone={() => setDialog(null)}
+          onClose={() => {
+            setDialog(null);
+            setPending(null);
+          }}
+        />
+      )}
+      {dialog === "shortcuts" && <ShortcutsModal onClose={() => setDialog(null)} />}
       {toast && <Toast {...toast} onDone={closeToast} />}
     </div>
+  );
+}
+
+function ShortcutsModal({ onClose }: { onClose: () => void }) {
+  const rows: [string, string[]][] = [
+    ["New entry", ["Alt", "N"]],
+    ["Search", ["⌘/Ctrl", "K"]],
+    ["Lock or remove lock", ["⌘/Ctrl", "L"]],
+    ["Hide or unhide entry", ["⌘/Ctrl", "⇧", "H"]],
+    ["Focus mode", ["⌘/Ctrl", "."]],
+    ["Checklist", ["⌘/Ctrl", "⇧", "L"]],
+    ["Bold / Italic / Underline", ["⌘/Ctrl", "B / I / U"]],
+    ["This list", ["⌘/Ctrl", "/"]],
+  ];
+  return (
+    <Modal
+      title="Keyboard shortcuts"
+      onClose={onClose}
+      actions={
+        <button className="btn ghost" onClick={onClose}>
+          Done
+        </button>
+      }
+    >
+      <ul className="shortcut-list">
+        {rows.map(([label, keys]) => (
+          <li key={label}>
+            <span>{label}</span>
+            <span>
+              {keys.map((k) => (
+                <kbd key={k}>{k}</kbd>
+              ))}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Modal>
   );
 }

@@ -85,7 +85,7 @@ export function Modal({
   title: string;
   children?: React.ReactNode;
   onClose: () => void;
-  actions: React.ReactNode;
+  actions?: React.ReactNode;
 }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -97,7 +97,7 @@ export function Modal({
       <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
         <h2 className="modal-title">{title}</h2>
         {children && <div className="modal-body">{children}</div>}
-        <div className="modal-actions">{actions}</div>
+        {actions && <div className="modal-actions">{actions}</div>}
       </div>
     </div>
   );
