@@ -40,6 +40,7 @@ interface Props {
   onLockNote: (id: string) => void;
   onShortcuts: () => void;
   account: { email: string; status: SyncStatus; onSignOut: () => void } | null;
+  onAccountMenu: (e: { clientX: number; clientY: number }) => void;
 }
 
 const STATUS_LABEL: Record<SyncStatus, string> = {
@@ -63,6 +64,7 @@ export function Sidebar({
   onLockNote,
   onShortcuts,
   account,
+  onAccountMenu,
 }: Props) {
   const { data, moveNote, moveFolder, renameFolder, setHidden } = useStore();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -324,8 +326,16 @@ export function Sidebar({
                 {STATUS_LABEL[account.status]}
               </div>
             </div>
-            <button className="icon-btn small" onClick={onShortcuts} title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
-              <IconKeyboard size={15} />
+            <button
+              className="icon-btn small"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                onAccountMenu({ clientX: r.left, clientY: r.top - 8 });
+              }}
+              title="Account"
+              aria-label="Account options"
+            >
+              <IconMore size={15} />
             </button>
             <button className="icon-btn small" onClick={account.onSignOut} title="Sign out" aria-label="Sign out">
               <IconLogout size={15} />

@@ -20,6 +20,8 @@ import {
   IconFile,
   IconFolder,
   IconFolderPlus,
+  IconKeyboard,
+  IconLogout,
   IconLock,
   IconMove,
   IconNotes,
@@ -34,7 +36,7 @@ import { ContextMenu, MenuItem, Modal, Toast } from "./Overlays";
 import { Sidebar } from "./Sidebar";
 
 type MobileView = "sidebar" | "list" | "editor";
-type Account = { email: string; status: SyncStatus; onSignOut: () => void } | null;
+type Account = { email: string; status: SyncStatus; onSignOut: () => void; onDeleteAccount: () => void } | null;
 
 /* ───────────── Entry points: local-only or signed-in cloud mode ───────────── */
 
@@ -68,7 +70,10 @@ function CloudApp() {
 
   if (session === undefined) return <div className="boot" />;
   if (session && recovery) return <AuthScreen initialMode="reset" onResetDone={() => setRecovery(false)} />;
-  if (!session) return <AuthScreen />;
+  if (!session) {
+    const signup = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("signup");
+    return <AuthScreen initialMode={signup ? "signup" : "signin"} />;
+  }
   const user = session.user;
   return (
     <StoreProvider key={user.id} storageKey={`inkwell:v2:${user.id}`} seedDemo={false}>
@@ -83,6 +88,30 @@ function CloudShell({ userId, email }: { userId: string; email: string }) {
   const status = useCloudSync(userId);
   const store = useStore();
   const [asking, setAsking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmText, setConfirmText] = useState("");
+  const [deleteErr, setDeleteErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const deleteAccount = useCallback(async () => {
+    setBusy(true);
+    setDeleteErr("");
+    const { error } = await supabase().rpc("delete_user");
+    if (error) {
+      setBusy(false);
+      setDeleteErr(
+        /delete_user|PGRST202|function/i.test(error.message)
+          ? "Account deletion isn’t set up on the server yet. Run supabase/migrations/0002_delete_account.sql in Supabase."
+          : error.message,
+      );
+      return;
+    }
+    store.wipe();
+    try {
+      localStorage.removeItem(`inkwell:pushed:${userId}`);
+    } catch {}
+    await supabase().auth.signOut();
+  }, [store, userId]);
 
   const signOut = useCallback(async () => {
     // Clear this device's copy so the next person on it can't read your entries.
@@ -95,7 +124,55 @@ function CloudShell({ userId, email }: { userId: string; email: string }) {
 
   return (
     <>
-      <Shell account={{ email, status, onSignOut: () => (status === "synced" ? void signOut() : setAsking(true)) }} />
+      <Shell
+        account={{
+          email,
+          status,
+          onSignOut: () => (status === "synced" ? void signOut() : setAsking(true)),
+          onDeleteAccount: () => {
+            setConfirmText("");
+            setDeleteErr("");
+            setDeleting(true);
+          },
+        }}
+      />
+      {deleting && (
+        <Modal
+          title="Delete your account?"
+          onClose={() => !busy && setDeleting(false)}
+          actions={
+            <>
+              <button className="btn ghost" onClick={() => setDeleting(false)} disabled={busy}>
+                Cancel
+              </button>
+              <button
+                className="btn danger"
+                disabled={confirmText !== "DELETE" || busy}
+                onClick={() => void deleteAccount()}
+              >
+                {busy ? "Deleting…" : "Delete everything"}
+              </button>
+            </>
+          }
+        >
+          <p>
+            This permanently deletes your account and every entry, folder and setting in it, on every device. It can’t
+            be undone.
+          </p>
+          <p>
+            Type <strong>DELETE</strong> to confirm.
+          </p>
+          <input
+            id="delete-confirm"
+            className="field"
+            value={confirmText}
+            onChange={(e) => setConfirmText(e.target.value)}
+            placeholder="DELETE"
+            autoComplete="off"
+          />
+          {deleteErr && <div className="form-error" style={{ marginTop: 10 }}>{deleteErr}</div>}
+        </Modal>
+      )}
       {asking && (
         <Modal
           title="Sign out before everything has synced?"
@@ -493,6 +570,19 @@ function Shell({ account }: { account: Account }) {
           onLockNote={(id) => requireVault({ kind: "lock", id })}
           onShortcuts={() => setDialog("shortcuts")}
           account={account}
+          onAccountMenu={(e) =>
+            account &&
+            setMenu({
+              x: e.clientX,
+              y: e.clientY,
+              items: [
+                { label: "Keyboard Shortcuts", icon: <IconKeyboard size={14} />, onSelect: () => setDialog("shortcuts") },
+                { label: "Sign Out", icon: <IconLogout size={14} />, onSelect: account.onSignOut },
+                { separator: true, label: "" },
+                { label: "Delete Account…", icon: <IconTrash size={14} />, danger: true, onSelect: account.onDeleteAccount },
+              ],
+            })
+          }
         />
       </div>
 

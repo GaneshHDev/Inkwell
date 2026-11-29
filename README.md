@@ -43,7 +43,7 @@ Open http://localhost:3000. Without Supabase settings, Inkwell runs fully offlin
 ## Cloud sync and login (Supabase)
 
 1. **Create a project** at [supabase.com](https://supabase.com).
-2. **Create the tables**: open *SQL Editor*, paste the contents of [`supabase/migrations/0001_inkwell.sql`](supabase/migrations/0001_inkwell.sql), and run it. This creates the `folders`, `notes`, and `profiles` tables, turns on row-level security, and enables Realtime on them.
+2. **Create the tables**: open *SQL Editor*, paste the contents of [`supabase/migrations/0001_inkwell.sql`](supabase/migrations/0001_inkwell.sql), and run it. This creates the `folders`, `notes`, and `profiles` tables, turns on row-level security, and enables Realtime on them. Then do the same with [`0002_delete_account.sql`](supabase/migrations/0002_delete_account.sql), which lets people delete their own account from the app.
 3. **Set your URLs**: in *Authentication → URL Configuration*, set **Site URL** to where the app runs (for example `http://localhost:3000`, or your production URL) and add the same URL under **Redirect URLs**.
 4. **Email sign-in** works out of the box. You can turn "Confirm email" on or off under *Authentication → Providers → Email*.
 5. **Google sign-in**:
@@ -57,7 +57,14 @@ Open http://localhost:3000. Without Supabase settings, Inkwell runs fully offlin
    NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-or-publishable-key
    ```
 
-7. Run `npm run dev` again. You'll see the sign-in screen.
+   Optional:
+
+   ```bash
+   NEXT_PUBLIC_SITE_URL=https://your-domain.com      # used in share previews and the sitemap
+   NEXT_PUBLIC_CONTACT_EMAIL=you@example.com         # shown on the privacy policy page
+   ```
+
+7. Run `npm run dev` again. The landing page is at `/` and the app (with sign-in) is at `/app`.
 
 ### Deploying
 
@@ -89,10 +96,17 @@ Inkwell is local-first (`lib/sync.ts`). The browser keeps a full copy and the UI
 - Each record carries a `rev` timestamp; the newer copy wins. Deletions sync as tombstones, so a deleted entry doesn't come back from an old device.
 - Writing-streak history from different devices is merged, never overwritten.
 
+## Pages
+
+- `/`: landing page (features, privacy, screenshots). Signed-in visitors and sign-in links go straight to the app.
+- `/app`: the journal. Installable on phones and desktops (web app manifest and service worker).
+- `/privacy`: privacy policy.
+
 ## Project structure
 
 ```
-app/                  Next.js app router (layout, page, global styles)
+app/                  Next.js app router: landing (page.tsx), /app, /privacy, metadata, manifest
+components/site/      Landing page header/footer, sign-in forwarding, service worker registration
 components/
   InkwellApp.tsx      App shell, auth gate, local vs. cloud mode, all actions
   Sidebar.tsx         Folders tree, streak link, Hidden/Locked, account footer

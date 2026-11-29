@@ -1,9 +1,29 @@
 import type { Metadata, Viewport } from "next";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Inkwell",
-  description: "A calm place to journal and keep notes.",
+  metadataBase: new URL(SITE_URL),
+  title: { default: `${SITE_NAME}: a private journal`, template: `%s · ${SITE_NAME}` },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  manifest: "/manifest.webmanifest",
+  icons: { apple: "/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: SITE_NAME, statusBarStyle: "black-translucent" },
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    title: `${SITE_NAME}: a quiet place to write`,
+    description: SITE_DESCRIPTION,
+    url: "/",
+    images: [{ url: "/og.jpg", width: 1200, height: 630, alt: "Inkwell journaling app" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${SITE_NAME}: a quiet place to write`,
+    description: SITE_DESCRIPTION,
+    images: ["/og.jpg"],
+  },
 };
 
 export const viewport: Viewport = {
