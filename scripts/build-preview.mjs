@@ -35,4 +35,14 @@ const html = `<!doctype html>
 <body><div id="root"></div><script>${js}</script></body></html>`;
 mkdirSync(path.join(root, "preview"), { recursive: true });
 writeFileSync(path.join(root, "preview/index.html"), html);
+// Fragment variant for hosts that supply their own document skeleton.
+const fonts = `<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap">`;
+const fragment = `<title>Inkwell</title>
+${fonts}
+<style>${css}
+.app { height: 100%; }</style>
+<div id="root" style="height:100%"></div>
+<script>${js}</script>`;
+writeFileSync(path.join(root, "preview/inkwell-preview.html"), fragment);
 console.log("preview/index.html", (html.length / 1024).toFixed(0) + " KB");
