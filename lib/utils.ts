@@ -85,3 +85,37 @@ export function escapeHtml(s: string) {
 
 export const isMac = () =>
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+export function monthLabel(ts: number, now = Date.now()) {
+  const d = new Date(ts);
+  return d.getFullYear() === new Date(now).getFullYear()
+    ? d.toLocaleDateString(undefined, { month: "long" })
+    : d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+}
+
+export function greeting(now = new Date()) {
+  const h = now.getHours();
+  if (h < 5) return "Still up?";
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  if (h < 22) return "Good evening";
+  return "Good night";
+}
+
+const PROMPTS = [
+  "What's on your mind?",
+  "What made today different?",
+  "What are you grateful for right now?",
+  "What's been taking up space in your head?",
+  "Describe one small moment from today.",
+  "How are you, honestly?",
+  "What would make tomorrow good?",
+  "What did you notice today?",
+];
+
+/** A stable writing prompt per note, so it doesn't change while you look at it. */
+export function promptFor(id: string) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return PROMPTS[Math.abs(h) % PROMPTS.length];
+}

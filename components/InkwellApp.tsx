@@ -32,6 +32,7 @@ function Shell() {
   const [confirm, setConfirm] = useState<Folder | null>(null);
   const [toast, setToast] = useState<{ message: string; action?: string; onAction?: () => void } | null>(null);
   const [mobile, setMobile] = useState<MobileView>("list");
+  const [focus, setFocus] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const closeToast = useCallback(() => setToast(null), []);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -64,7 +65,7 @@ function Shell() {
     } else if (view.type === "folder") {
       list = list.filter((n) => n.folderId === view.id);
     }
-    return [...list].sort((a, b) => b.updatedAt - a.updatedAt);
+    return [...list].sort((a, b) => b.createdAt - a.createdAt);
   }, [data.notes, view, query]);
 
   const selected = data.notes.find((n) => n.id === selectedId) || null;
@@ -217,14 +218,16 @@ function Shell() {
         setMobile("list");
         searchRef.current?.focus();
         searchRef.current?.select();
-      } else if (mod && e.shiftKey && e.code === "KeyF") {
+      } else if (mod && e.key === ".") {
         e.preventDefault();
-        searchRef.current?.focus();
+        setFocus((f) => !f);
+      } else if (e.key === "Escape" && focus && !document.querySelector(".menu, .modal")) {
+        setFocus(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [newNote]);
+  }, [newNote, focus]);
 
   if (!ready) return <div className="boot" />;
 
@@ -232,7 +235,7 @@ function Shell() {
   const collapsed = data.settings.sidebarCollapsed;
 
   return (
-    <div className={`app m-${mobile}${collapsed ? " sidebar-collapsed" : ""}`}>
+    <div className={`app m-${mobile}${collapsed ? " sidebar-collapsed" : ""}${focus && selected ? " focus-mode" : ""}`}>
       <div className="pane pane-sidebar">
         <Sidebar
           view={view}
@@ -260,6 +263,7 @@ function Shell() {
           sidebarCollapsed={collapsed}
           onShowSidebar={() => store.setSettings({ sidebarCollapsed: false })}
           animKey={view.type === "all" ? "all" : view.id}
+          showFolder={view.type === "all"}
         />
       </div>
       <div className="pane pane-editor">
@@ -275,18 +279,21 @@ function Shell() {
             }}
             onDelete={() => deleteNote(selected)}
             onMoveMenu={(e) => setMenu({ x: e.clientX, y: e.clientY, items: moveMenuItems(selected) })}
+            focus={focus}
+            onToggleFocus={() => setFocus((f) => !f)}
           />
         ) : (
           <div className="editor-empty">
             <div className="editor-empty-inner">
               <div className="brand-mark large" />
-              <p>Select a note, or start a fresh page.</p>
+              <p>Pick an entry, or start a fresh page.</p>
               <button className="btn" onClick={newNote}>
-                New note
+                New entry
               </button>
               <div className="shortcut-hints">
                 <span><kbd>Alt</kbd><kbd>N</kbd> new note</span>
                 <span><kbd>⌘/Ctrl</kbd><kbd>K</kbd> search</span>
+                <span><kbd>⌘/Ctrl</kbd><kbd>.</kbd> focus</span>
               </div>
             </div>
           </div>

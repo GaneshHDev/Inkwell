@@ -5,6 +5,8 @@ import type { Corner } from "@/lib/types";
 import { formatLongDate, formatRelative, formatTime } from "@/lib/utils";
 
 const MARGIN = 16;
+/** Bottom corners sit above the floating toolbar. */
+const BOTTOM_MARGIN = 72;
 
 interface Props {
   corner: Corner;
@@ -46,7 +48,7 @@ export function CornerClock({ corner, onCornerChange, createdAt, updatedAt, savi
 
   const cornerPos = (c: Corner) => ({
     x: c.endsWith("left") ? MARGIN : box.cw - box.w - MARGIN,
-    y: c.startsWith("top") ? MARGIN : box.ch - box.h - MARGIN,
+    y: c.startsWith("top") ? MARGIN : box.ch - box.h - BOTTOM_MARGIN,
   });
   const pos = drag ?? cornerPos(corner);
 

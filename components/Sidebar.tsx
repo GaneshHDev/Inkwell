@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { greeting } from "@/lib/utils";
 import { isDescendant, useStore } from "@/lib/store";
 import type { Folder, View } from "@/lib/types";
 import { IconChevron, IconFolder, IconFolderPlus, IconMore, IconNotes, IconSidebar } from "./Icons";
@@ -165,6 +166,13 @@ export function Sidebar({ view, onSelect, editingId, setEditingId, onFolderMenu,
         <button className="icon-btn" onClick={onCollapse} title="Hide sidebar" aria-label="Hide sidebar">
           <IconSidebar />
         </button>
+      </div>
+
+      <div className="greeting">
+        <div className="greeting-hello">{greeting()}</div>
+        <div className="greeting-date">
+          {new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
+        </div>
       </div>
 
       <nav className="sidebar-scroll">

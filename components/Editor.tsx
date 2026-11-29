@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "@/lib/store";
 import type { Note } from "@/lib/types";
+import { promptFor } from "@/lib/utils";
 import { CornerClock } from "./CornerClock";
 import {
   IconBack,
+  IconFocus,
   IconBold,
   IconChecklist,
   IconHeading,
@@ -29,11 +31,13 @@ interface Props {
   onBack: () => void;
   onDelete: () => void;
   onMoveMenu: (e: { clientX: number; clientY: number }) => void;
+  focus: boolean;
+  onToggleFocus: () => void;
 }
 
 type Fmt = "bold" | "italic" | "underline" | "strikeThrough" | "ul" | "ol" | "check" | "h2" | "quote";
 
-export function Editor({ note, folderName, autoFocus, onBack, onDelete, onMoveMenu }: Props) {
+export function Editor({ note, folderName, autoFocus, onBack, onDelete, onMoveMenu, focus, onToggleFocus }: Props) {
   const { data, updateNote, setSettings } = useStore();
   const ref = useRef<HTMLDivElement>(null);
   const pending = useRef<{ id: string; html: string } | null>(null);
@@ -86,7 +90,8 @@ export function Editor({ note, folderName, autoFocus, onBack, onDelete, onMoveMe
     if (!el.firstChild) el.innerHTML = EMPTY_HTML;
     const isEmpty = !el.textContent?.trim() && !el.querySelector("li");
     setEmpty(isEmpty);
-    pending.current = { id: note.id, html: isEmpty ? "" : el.innerHTML };
+    const html = el.innerHTML.replace(/ data-cur="[^"]*"/g, "");
+    pending.current = { id: note.id, html: isEmpty ? "" : html };
     setSaving(true);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(flush, SAVE_DELAY);
@@ -97,6 +102,11 @@ export function Editor({ note, folderName, autoFocus, onBack, onDelete, onMoveMe
     const sel = window.getSelection();
     if (!el || !sel?.anchorNode || !el.contains(sel.anchorNode)) return;
     const node = sel.anchorNode.nodeType === 1 ? (sel.anchorNode as Element) : sel.anchorNode.parentElement;
+    // Mark the top-level block holding the caret, for focus mode's dimming.
+    let top: Node | null = sel.anchorNode;
+    while (top && top.parentNode !== el) top = top.parentNode;
+    el.querySelectorAll(":scope > [data-cur]").forEach((b) => b !== top && b.removeAttribute("data-cur"));
+    if (top instanceof HTMLElement && !top.hasAttribute("data-cur")) top.setAttribute("data-cur", "");
     const ul = node?.closest("ul");
     // Read formatting from the DOM, not queryCommandState: CSS-only styling
     // (bold titles, struck-through checklist items) would otherwise read as active.
@@ -215,13 +225,65 @@ export function Editor({ note, folderName, autoFocus, onBack, onDelete, onMoveMe
     </button>
   );
 
+  const words = note.wordCount;
+  const minutes = Math.max(1, Math.round(words / 200));
+
   return (
-    <section className={`editor-pane${typing ? " typing" : ""}`} onMouseMove={() => typing && setTyping(false)}>
-      <header className="toolbar">
-        <button className="icon-btn mobile-only" onClick={onBack} aria-label="Back to notes">
+    <section
+      className={`editor-pane${typing ? " typing" : ""}${focus ? " focus" : ""}`}
+      onMouseMove={() => typing && setTyping(false)}
+    >
+      <header className="mobile-bar mobile-only">
+        <button className="icon-btn" onClick={onBack} aria-label="Back to entries">
           <IconBack />
         </button>
-        <div className="tools" role="toolbar" aria-label="Formatting">
+      </header>
+
+      <div className={`editor-stage cc-${data.settings.widgetCorner.startsWith("top") ? "top" : "bottom"}`}>
+        <div className="editor-scroll">
+          <div className="editor-column" key={note.id}>
+            <div className="eyebrow">
+              <button
+                className="eyebrow-folder"
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  onMoveMenu({ clientX: r.left, clientY: r.bottom + 6 });
+                }}
+                title="Move to folder"
+              >
+                {folderName}
+              </button>
+              {words > 0 && (
+                <>
+                  <span className="meta-dot" />
+                  <span>
+                    {words} {words === 1 ? "word" : "words"}
+                  </span>
+                  <span className="meta-dot" />
+                  <span>{minutes} min read</span>
+                </>
+              )}
+            </div>
+            <div
+              ref={ref}
+              className={`editor${empty ? " is-empty" : ""}`}
+              contentEditable
+              suppressContentEditableWarning
+              spellCheck
+              onInput={schedule}
+              onBlur={flush}
+              onClick={onClick}
+              onKeyDown={onKeyDown}
+              onPaste={onPaste}
+              data-placeholder={promptFor(note.id)}
+              role="textbox"
+              aria-multiline="true"
+              aria-label="Entry"
+            />
+          </div>
+        </div>
+
+        <div className="pill" role="toolbar" aria-label="Formatting">
           <Tool f="h2" label="Heading">
             <IconHeading />
           </Tool>
@@ -250,46 +312,33 @@ export function Editor({ note, folderName, autoFocus, onBack, onDelete, onMoveMe
           <Tool f="quote" label="Quote">
             <IconQuote />
           </Tool>
-        </div>
-        <div className="toolbar-right">
+          <span className="tool-sep" />
           <button
-            className="folder-chip"
+            className={`tool${focus ? " on" : ""}`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onToggleFocus}
+            title="Focus mode (⌘/Ctrl + .)"
+            aria-label="Focus mode"
+            aria-pressed={focus}
+          >
+            <IconFocus />
+          </button>
+          <button
+            className="tool"
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
-              onMoveMenu({ clientX: r.left, clientY: r.bottom + 6 });
+              onMoveMenu({ clientX: r.left, clientY: r.top - 8 });
             }}
             title="Move to folder"
+            aria-label="Move to folder"
           >
-            <IconMove size={14} />
-            <span>{folderName}</span>
+            <IconMove />
           </button>
-          <button className="icon-btn" onClick={onDelete} title="Delete note" aria-label="Delete note">
+          <button className="tool" onClick={onDelete} title="Delete entry" aria-label="Delete entry">
             <IconTrash />
           </button>
         </div>
-      </header>
 
-      <div className={`editor-stage cc-${data.settings.widgetCorner.startsWith("top") ? "top" : "bottom"}`}>
-        <div className="editor-scroll">
-          <div className="editor-column" key={note.id}>
-            <div
-              ref={ref}
-              className={`editor${empty ? " is-empty" : ""}`}
-              contentEditable
-              suppressContentEditableWarning
-              spellCheck
-              onInput={schedule}
-              onBlur={flush}
-              onClick={onClick}
-              onKeyDown={onKeyDown}
-              onPaste={onPaste}
-              data-placeholder="Start writing…"
-              role="textbox"
-              aria-multiline="true"
-              aria-label="Note"
-            />
-          </div>
-        </div>
         <CornerClock
           corner={data.settings.widgetCorner}
           onCornerChange={(c) => setSettings({ widgetCorner: c })}

@@ -6,7 +6,7 @@ import { deriveMeta, uid } from "./utils";
 
 const STORAGE_KEY = "inkwell:v1";
 
-const defaultSettings: Settings = { widgetCorner: "bottom-right", sidebarCollapsed: false };
+const defaultSettings: Settings = { widgetCorner: "top-right", sidebarCollapsed: false };
 
 type Action =
   | { type: "load"; data: AppData }

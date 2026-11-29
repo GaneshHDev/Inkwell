@@ -2,7 +2,7 @@
 
 import { forwardRef, useEffect, useState } from "react";
 import type { Folder, Note } from "@/lib/types";
-import { formatListTime, groupLabel } from "@/lib/utils";
+import { formatTime, monthLabel } from "@/lib/utils";
 import { IconBack, IconClose, IconCompose, IconSearch, IconSidebar } from "./Icons";
 import { NOTE_MIME, dragState } from "./Sidebar";
 
@@ -20,6 +20,7 @@ interface Props {
   sidebarCollapsed: boolean;
   onShowSidebar: () => void;
   animKey: string;
+  showFolder: boolean;
 }
 
 function Highlight({ text, q }: { text: string; q: string }) {
@@ -36,7 +37,7 @@ function Highlight({ text, q }: { text: string; q: string }) {
 }
 
 export const NoteList = forwardRef<HTMLInputElement, Props>(function NoteList(
-  { title, notes, folders, selectedId, query, setQuery, onOpen, onNew, onNoteMenu, onBack, sidebarCollapsed, onShowSidebar, animKey },
+  { title, notes, folders, selectedId, query, setQuery, onOpen, onNew, onNoteMenu, onBack, sidebarCollapsed, onShowSidebar, animKey, showFolder },
   searchRef,
 ) {
   // Re-render periodically so relative times ("Today", times) stay fresh.
@@ -48,7 +49,7 @@ export const NoteList = forwardRef<HTMLInputElement, Props>(function NoteList(
 
   const groups: { label: string; notes: Note[] }[] = [];
   for (const n of notes) {
-    const label = groupLabel(n.updatedAt, now);
+    const label = monthLabel(n.createdAt, now);
     const g = groups[groups.length - 1];
     if (g && g.label === label) g.notes.push(n);
     else groups.push({ label, notes: [n] });
@@ -71,7 +72,7 @@ export const NoteList = forwardRef<HTMLInputElement, Props>(function NoteList(
           <div className="notelist-title">
             <h1>{query ? "Search" : title}</h1>
             <span>
-              {notes.length} {notes.length === 1 ? "note" : "notes"}
+              {notes.length} {notes.length === 1 ? "entry" : "entries"}
             </span>
           </div>
           <button className="icon-btn accent" onClick={onNew} title="New note (Alt+N)" aria-label="New note">
@@ -91,7 +92,7 @@ export const NoteList = forwardRef<HTMLInputElement, Props>(function NoteList(
               }
               if (e.key === "Enter" && notes[0]) onOpen(notes[0].id);
             }}
-            placeholder="Search all notes"
+            placeholder="Search your writing"
             aria-label="Search notes"
           />
           {query && (
@@ -144,16 +145,29 @@ export const NoteList = forwardRef<HTMLInputElement, Props>(function NoteList(
                   tabIndex={0}
                   onKeyDown={(e) => e.key === "Enter" && onOpen(n.id)}
                 >
-                  <div className="note-row-title">
-                    <Highlight text={n.title || "New Note"} q={query} />
-                  </div>
-                  <div className="note-row-meta">
-                    <span className="note-row-time">{formatListTime(n.updatedAt, now)}</span>
-                    <span className="note-row-preview">
-                      <Highlight text={n.preview || "No additional text"} q={query} />
+                  <div className="note-date" aria-hidden="true">
+                    <span className="nd-day">{new Date(n.createdAt).getDate()}</span>
+                    <span className="nd-wk">
+                      {new Date(n.createdAt).toLocaleDateString(undefined, { weekday: "short" })}
                     </span>
                   </div>
-                  {query && folderName(n.folderId) && <div className="note-row-folder">{folderName(n.folderId)}</div>}
+                  <div className="note-body">
+                    <div className="note-row-title">
+                      <Highlight text={n.title || "Untitled entry"} q={query} />
+                    </div>
+                    <div className="note-row-preview">
+                      <Highlight text={n.preview || "No additional text"} q={query} />
+                    </div>
+                    <div className="note-row-meta">
+                      <span>{formatTime(n.createdAt)}</span>
+                      {(query || showFolder) && folderName(n.folderId) && (
+                        <>
+                          <span className="meta-dot" />
+                          <span>{folderName(n.folderId)}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
                 </div>
               );
             })}
