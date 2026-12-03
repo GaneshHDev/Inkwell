@@ -6,7 +6,8 @@ import { downloadText, noteMarkdown, printNote, slugify } from "@/lib/export";
 import { StoreProvider, useStore } from "@/lib/store";
 import { cloudEnabled, supabase } from "@/lib/supabase";
 import { useCloudSync, type SyncStatus } from "@/lib/sync";
-import type { Folder, MoodId, Note, View } from "@/lib/types";
+import type { Folder, MoodId, Note, Template, View } from "@/lib/types";
+import { expandTemplate } from "@/lib/templates";
 import { htmlToLines } from "@/lib/utils";
 import { displayOf, useVault, VaultProvider } from "@/lib/vault";
 import { AuthScreen } from "./AuthScreen";
@@ -26,6 +27,7 @@ import {
   IconMove,
   IconNotes,
   IconPencil,
+  IconTemplate,
   IconTrash,
   IconUnlock,
 } from "./Icons";
@@ -34,6 +36,7 @@ import { CreatePassphraseModal, LockScreen, UnlockModal } from "./Lock";
 import { NoteList } from "./NoteList";
 import { ContextMenu, MenuItem, Modal, Toast } from "./Overlays";
 import { Sidebar } from "./Sidebar";
+import { TemplateEditor, TemplateGallery, TemplateStarter } from "./Templates";
 
 type MobileView = "sidebar" | "list" | "editor";
 type Account = { email: string; status: SyncStatus; onSignOut: () => void; onDeleteAccount: () => void } | null;
@@ -217,6 +220,9 @@ function Shell({ account }: { account: Account }) {
   const [focus, setFocus] = useState(false);
   const [dialog, setDialog] = useState<"create" | "unlock" | "shortcuts" | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [gallery, setGallery] = useState(false);
+  /** undefined: closed; null: new template; Template: edit or customize. */
+  const [editingTemplate, setEditingTemplate] = useState<Template | null | undefined>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
   const vaultRef = useRef(vault);
   vaultRef.current = vault;
@@ -317,14 +323,19 @@ function Shell({ account }: { account: Account }) {
     [selectedId, discardIfEmpty],
   );
 
-  const newNote = useCallback(() => {
+  const newNote = useCallback((arg?: Template | React.SyntheticEvent) => {
+    // Also used directly as a click handler, so ignore anything that isn't a template.
+    const template = arg && "content" in arg && "name" in arg ? (arg as Template) : undefined;
     discardIfEmpty(selectedId);
     let target = view;
     if (view.type === "streak") {
       target = { type: "all" };
       setView(target);
     }
-    const id = store.createNote(target.type === "folder" ? target.id : null, { hidden: target.type === "hidden" });
+    const id = store.createNote(target.type === "folder" ? target.id : null, {
+      hidden: target.type === "hidden",
+      content: template ? expandTemplate(template.content) : "",
+    });
     setQuery("");
     setMoodFilter(null);
     setSelectedId(id);
@@ -445,6 +456,18 @@ function Shell({ account }: { account: Account }) {
     ...(!note.locked || vault.unlocked
       ? [
           { separator: true, label: "" },
+          {
+            label: "Save as Template",
+            icon: <IconTemplate size={14} />,
+            disabled: !htmlOf(note),
+            onSelect: () =>
+              setEditingTemplate({
+                id: "",
+                name: displayOf(note, vault.plain).title || "My template",
+                content: htmlOf(note),
+                createdAt: 0,
+              }),
+          },
           { label: "Export as Markdown", icon: <IconDownload size={14} />, onSelect: () => exportNote(note, "md") },
           { label: "Export as PDF", icon: <IconFile size={14} />, onSelect: () => exportNote(note, "pdf") },
         ]
@@ -497,6 +520,9 @@ function Shell({ account }: { account: Account }) {
       if (e.altKey && !mod && e.code === "KeyN") {
         e.preventDefault();
         newNote();
+      } else if (e.altKey && !mod && e.code === "KeyT") {
+        e.preventDefault();
+        if (!modal) setGallery(true);
       } else if (mod && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setMobile("list");
@@ -570,6 +596,7 @@ function Shell({ account }: { account: Account }) {
           onLockNote={(id) => requireVault({ kind: "lock", id })}
           onShortcuts={() => setDialog("shortcuts")}
           account={account}
+          onTemplates={() => setGallery(true)}
           onAccountMenu={(e) =>
             account &&
             setMenu({
@@ -615,6 +642,7 @@ function Shell({ account }: { account: Account }) {
               moodFilter={moodFilter}
               setMoodFilter={setMoodFilter}
               emptyHint={emptyHint}
+              onTemplates={() => setGallery(true)}
             />
           </div>
           <div className="pane pane-editor">
@@ -651,6 +679,15 @@ function Shell({ account }: { account: Account }) {
                 onMood={(m) => store.setMood(selected.id, m)}
                 focus={focus}
                 onToggleFocus={() => setFocus((f) => !f)}
+                starter={
+                  !selected.content && !selected.locked ? (
+                    <TemplateStarter
+                      custom={data.templates}
+                      onUse={(t) => newNote(t)}
+                      onBrowse={() => setGallery(true)}
+                    />
+                  ) : null
+                }
               />
             ) : selected ? (
               <div className="editor-empty" />
@@ -725,6 +762,30 @@ function Shell({ account }: { account: Account }) {
         />
       )}
       {dialog === "shortcuts" && <ShortcutsModal onClose={() => setDialog(null)} />}
+      {gallery && editingTemplate === undefined && (
+        <TemplateGallery
+          custom={data.templates}
+          onUse={(t) => {
+            setGallery(false);
+            newNote(t);
+          }}
+          onEdit={(t) => setEditingTemplate(t)}
+          onDelete={(t) => store.deleteTemplate(t.id)}
+          onClose={() => setGallery(false)}
+        />
+      )}
+      {editingTemplate !== undefined && (
+        <TemplateEditor
+          initial={editingTemplate && editingTemplate.id === "" ? null : editingTemplate}
+          prefill={editingTemplate && editingTemplate.id === "" ? editingTemplate : undefined}
+          onSave={(t) => {
+            store.saveTemplate(t);
+            setEditingTemplate(undefined);
+            setToast({ message: `Template “${t.name}” saved.` });
+          }}
+          onClose={() => setEditingTemplate(undefined)}
+        />
+      )}
       {toast && <Toast {...toast} onDone={closeToast} />}
     </div>
   );
@@ -733,6 +794,7 @@ function Shell({ account }: { account: Account }) {
 function ShortcutsModal({ onClose }: { onClose: () => void }) {
   const rows: [string, string[]][] = [
     ["New entry", ["Alt", "N"]],
+    ["New from template", ["Alt", "T"]],
     ["Search", ["⌘/Ctrl", "K"]],
     ["Lock or remove lock", ["⌘/Ctrl", "L"]],
     ["Hide or unhide entry", ["⌘/Ctrl", "⇧", "H"]],

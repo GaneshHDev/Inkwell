@@ -3,7 +3,7 @@
 import { forwardRef, useEffect, useState } from "react";
 import type { Folder, MoodId, Note } from "@/lib/types";
 import { formatTime, monthLabel } from "@/lib/utils";
-import { IconBack, IconClose, IconCompose, IconEyeOff, IconLock, IconSearch, IconSidebar } from "./Icons";
+import { IconBack, IconClose, IconCompose, IconEyeOff, IconLock, IconSearch, IconSidebar, IconTemplate } from "./Icons";
 import { MoodDot, MoodFilter } from "./Mood";
 import { NOTE_MIME, dragState } from "./Sidebar";
 
@@ -26,6 +26,7 @@ interface Props {
   moodFilter: MoodId | null;
   setMoodFilter: (m: MoodId | null) => void;
   emptyHint: string;
+  onTemplates: () => void;
 }
 
 function Highlight({ text, q }: { text: string; q: string }) {
@@ -42,7 +43,7 @@ function Highlight({ text, q }: { text: string; q: string }) {
 }
 
 export const NoteList = forwardRef<HTMLInputElement, Props>(function NoteList(
-  { title, notes, folders, selectedId, query, setQuery, onOpen, onNew, onNoteMenu, onBack, sidebarCollapsed, onShowSidebar, animKey, showFolder, display, moodFilter, setMoodFilter, emptyHint },
+  { title, notes, folders, selectedId, query, setQuery, onOpen, onNew, onNoteMenu, onBack, sidebarCollapsed, onShowSidebar, animKey, showFolder, display, moodFilter, setMoodFilter, emptyHint, onTemplates },
   searchRef,
 ) {
   // Re-render periodically so relative times ("Today", times) stay fresh.
@@ -80,7 +81,10 @@ export const NoteList = forwardRef<HTMLInputElement, Props>(function NoteList(
               {notes.length} {notes.length === 1 ? "entry" : "entries"}
             </span>
           </div>
-          <button className="icon-btn accent" onClick={onNew} title="New note (Alt+N)" aria-label="New note">
+          <button className="icon-btn" onClick={onTemplates} title="New from template (Alt+T)" aria-label="New entry from a template">
+            <IconTemplate size={17} />
+          </button>
+          <button className="icon-btn accent" onClick={onNew} title="New entry (Alt+N)" aria-label="New entry">
             <IconCompose size={18} />
           </button>
         </div>

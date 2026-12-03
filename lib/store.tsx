@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import type { AppData, Cipher, DayActivity, Folder, MoodId, Note, Settings, Vault } from "./types";
+import type { AppData, Cipher, DayActivity, Folder, MoodId, Note, Settings, Template, Vault } from "./types";
 import { dayKey, deriveMeta, uid } from "./utils";
 
 export const defaultSettings: Settings = { widgetCorner: "top-right", sidebarCollapsed: false };
@@ -13,6 +13,7 @@ export const emptyData = (): AppData => ({
   settings: defaultSettings,
   vault: null,
   activity: {},
+  templates: [],
   profileRev: 0,
   tombstones: {},
 });
@@ -22,7 +23,13 @@ export interface RemoteChanges {
   notes?: Note[];
   folders?: Folder[];
   deletedIds?: { id: string; at: number }[];
-  profile?: { settings: Settings; vault: Vault | null; activity: Record<string, DayActivity>; rev: number };
+  profile?: {
+    settings: Settings;
+    vault: Vault | null;
+    activity: Record<string, DayActivity>;
+    templates?: Template[];
+    rev: number;
+  };
 }
 
 type Action =
@@ -41,6 +48,8 @@ type Action =
   | { type: "restoreNote"; note: Note }
   | { type: "settings"; patch: Partial<Settings> }
   | { type: "setVault"; vault: Vault | null }
+  | { type: "saveTemplate"; template: Template }
+  | { type: "deleteTemplate"; id: string }
   | { type: "merge"; changes: RemoteChanges };
 
 /** True if `id` is `ancestorId` or nested anywhere beneath it. */
@@ -163,6 +172,18 @@ export function reducer(state: AppData, a: Action): AppData {
       return { ...state, settings: { ...state.settings, ...a.patch }, profileRev: now };
     case "setVault":
       return { ...state, vault: a.vault, profileRev: now };
+    case "saveTemplate": {
+      const exists = state.templates.some((t) => t.id === a.template.id);
+      return {
+        ...state,
+        templates: exists
+          ? state.templates.map((t) => (t.id === a.template.id ? a.template : t))
+          : [...state.templates, a.template],
+        profileRev: now,
+      };
+    }
+    case "deleteTemplate":
+      return { ...state, templates: state.templates.filter((t) => t.id !== a.id), profileRev: now };
 
     case "merge": {
       const c = a.changes;
@@ -195,6 +216,7 @@ export function reducer(state: AppData, a: Action): AppData {
             ...next,
             settings: { ...defaultSettings, ...c.profile.settings },
             vault: c.profile.vault,
+            templates: c.profile.templates ?? next.templates,
             profileRev: c.profile.rev,
           };
         }
@@ -364,8 +386,9 @@ function useStoreInternal(storageKey: string, seedDemo: boolean) {
         dispatch({ type: "createFolder", folder });
         return folder.id;
       },
-      createNote: (folderId: string | null, opts: Partial<Pick<Note, "hidden">> = {}) => {
-        const note = { ...makeNote("", folderId, Date.now()), ...opts };
+      createNote: (folderId: string | null, opts: Partial<Pick<Note, "hidden">> & { content?: string } = {}) => {
+        const { content = "", ...rest } = opts;
+        const note = { ...makeNote(content, folderId, Date.now()), ...rest };
         dispatch({ type: "createNote", note });
         return note.id;
       },
@@ -385,6 +408,8 @@ function useStoreInternal(storageKey: string, seedDemo: boolean) {
       restoreNote: (note: Note) => dispatch({ type: "restoreNote", note }),
       setSettings: (patch: Partial<Settings>) => dispatch({ type: "settings", patch }),
       setVault: (vault: Vault | null) => dispatch({ type: "setVault", vault }),
+      saveTemplate: (template: Template) => dispatch({ type: "saveTemplate", template }),
+      deleteTemplate: (id: string) => dispatch({ type: "deleteTemplate", id }),
       merge: (changes: RemoteChanges) => dispatch({ type: "merge", changes }),
       /** Remove this account's local copy (on sign-out) and stop saving. */
       wipe: () => {

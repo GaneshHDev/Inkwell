@@ -47,6 +47,14 @@ export interface Note {
   mood: MoodId | null;
 }
 
+/** A reusable starting point for an entry. `content` is editor HTML and may contain {{placeholders}}. */
+export interface Template {
+  id: string;
+  name: string;
+  content: string;
+  createdAt: number;
+}
+
 export interface Settings {
   widgetCorner: Corner;
   sidebarCollapsed: boolean;
@@ -65,7 +73,9 @@ export interface AppData {
   settings: Settings;
   vault: Vault | null;
   activity: Record<string, DayActivity>;
-  /** rev of the settings/vault/activity bundle, synced as one row. */
+  /** Your own templates (the starter ones are built in and not stored). */
+  templates: Template[];
+  /** rev of the settings/vault/activity/templates bundle, synced as one row. */
   profileRev: number;
   /** Deleted note/folder ids and when they were deleted, so deletions sync. */
   tombstones: Record<string, number>;

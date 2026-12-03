@@ -42,6 +42,8 @@ interface Props {
   onMood: (m: MoodId | null) => void;
   focus: boolean;
   onToggleFocus: () => void;
+  /** Shown under a blank entry (template quick picks). */
+  starter?: React.ReactNode;
 }
 
 type Fmt = "bold" | "italic" | "underline" | "strikeThrough" | "ul" | "ol" | "check" | "h2" | "quote";
@@ -59,6 +61,7 @@ export function Editor({
   onMood,
   focus,
   onToggleFocus,
+  starter,
 }: Props) {
   const { data, setSettings } = useStore();
   const ref = useRef<HTMLDivElement>(null);
@@ -87,8 +90,12 @@ export function Editor({
     if (autoFocus) {
       el.focus();
       const r = document.createRange();
-      r.selectNodeContents(el);
-      r.collapse(false);
+      // From a template, start typing in its first blank line; otherwise at the end.
+      const blank = Array.from(el.querySelectorAll(":scope > div, :scope > ul > li, :scope > ol > li"))
+        .slice(1)
+        .find((b) => !b.textContent?.trim());
+      r.selectNodeContents(blank || el);
+      r.collapse(blank ? true : false);
       const sel = window.getSelection();
       sel?.removeAllRanges();
       sel?.addRange(r);
@@ -273,7 +280,24 @@ export function Editor({
       </header>
 
       <div className={`editor-stage cc-${data.settings.widgetCorner.startsWith("top") ? "top" : "bottom"}`}>
-        <div className="editor-scroll">
+        <div
+          className="editor-scroll"
+          onMouseDown={(e) => {
+            // Clicking the blank page around the text puts the cursor in the entry.
+            const t = e.target as HTMLElement;
+            if (t !== e.currentTarget && !t.classList.contains("editor-column")) return;
+            const el = ref.current;
+            if (!el) return;
+            e.preventDefault();
+            el.focus();
+            const r = document.createRange();
+            r.selectNodeContents(el);
+            r.collapse(false);
+            const sel = window.getSelection();
+            sel?.removeAllRanges();
+            sel?.addRange(r);
+          }}
+        >
           <div className="editor-column" key={note.id}>
             <div className="print-meta">
               {formatLongDate(note.createdAt)} at {formatTime(note.createdAt)}
@@ -323,6 +347,7 @@ export function Editor({
               aria-multiline="true"
               aria-label="Entry"
             />
+            {empty && starter}
           </div>
         </div>
 

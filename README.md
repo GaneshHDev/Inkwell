@@ -10,6 +10,7 @@ Built with Next.js (React) and Supabase.
 - **Automatic timestamps**: every entry records when it was created and last edited. A small date and time stamp sits in a corner of the editor. Drag it to any corner.
 - **Focus mode** (⌘/Ctrl + .): side panes slide away and only the paragraph you're writing stays lit.
 - **Writing prompts** on empty entries.
+- **Templates**: start an entry from a template (Daily reflection, Gratitude, Morning pages, Evening review, Weekly review, Mood check-in, Dream journal, Travel day, Monthly goals) or make your own, from scratch or with “Save as Template” on any entry. `{{date}}`, `{{weekday}}`, `{{time}}` and `{{month}}` fill in automatically. Your templates sync with your account (stored in the profile's settings, so no database change is needed).
 - **Hide**: hidden entries disappear from All Notes and folders and only show under **Hidden**.
 - **Lock**: locked entries are end-to-end encrypted in the browser (see [Security](#security)).
 - **Moods**: one mood per entry (calm, happy, grateful, loved, tired, low, anxious, angry), shown as soft colored dots, with a mood filter on the entry list.
@@ -23,6 +24,7 @@ Built with Next.js (React) and Supabase.
   | Action | Shortcut |
   | --- | --- |
   | New entry | Alt + N |
+  | New from template | Alt + T |
   | Search | ⌘/Ctrl + K |
   | Lock / remove lock | ⌘/Ctrl + L |
   | Hide / unhide | ⌘/Ctrl + Shift + H |
@@ -116,6 +118,7 @@ components/
   Insights.tsx        Writing streak heatmap and stats
   Lock.tsx            Passphrase setup, unlock screen, forgotten passphrase
   Mood.tsx            Mood picker, dots, and filter
+  Templates.tsx       Template gallery, template editor, quick picks on blank entries
   AuthScreen.tsx      Email/password + Google sign-in, password reset
 lib/
   store.tsx           App state, local persistence, merge logic
@@ -123,6 +126,7 @@ lib/
   crypto.ts           Web Crypto: PBKDF2 + AES-GCM
   sync.ts             Supabase sync engine
   export.ts           Markdown and PDF export
+  templates.ts        Starter templates and {{placeholder}} filling
 supabase/migrations/  Database schema and RLS policies
 scripts/              Single-file offline preview build
 ```

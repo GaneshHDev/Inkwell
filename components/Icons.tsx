@@ -154,3 +154,10 @@ export function IconGoogle({ size = 16 }: { size?: number }) {
     </svg>
   );
 }
+export const IconTemplate = make(
+  <>
+    <rect x="4" y="3.5" width="16" height="17" rx="2.5" />
+    <path d="M8 8h8M8 12h3.5M8 16h3.5M14 12h2M14 16h2" />
+  </>,
+);
+export const IconPlus = make(<path d="M12 5v14M5 12h14" />);

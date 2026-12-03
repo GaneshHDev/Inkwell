@@ -81,11 +81,13 @@ export function Modal({
   children,
   onClose,
   actions,
+  className,
 }: {
   title: string;
   children?: React.ReactNode;
   onClose: () => void;
   actions?: React.ReactNode;
+  className?: string;
 }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -94,7 +96,7 @@ export function Modal({
   }, [onClose]);
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`modal${className ? ` ${className}` : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <h2 className="modal-title">{title}</h2>
         {children && <div className="modal-body">{children}</div>}
         {actions && <div className="modal-actions">{actions}</div>}

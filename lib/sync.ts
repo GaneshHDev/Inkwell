@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { makeNote, useStore, WELCOME_HTML, type RemoteChanges } from "./store";
 import { supabase } from "./supabase";
-import type { AppData, Cipher, DayActivity, Folder, MoodId, Note, Settings, Vault } from "./types";
+import type { AppData, Cipher, DayActivity, Folder, MoodId, Note, Settings, Template, Vault } from "./types";
 
 /* ───────────── Row mapping (database ⇄ app) ───────────── */
 
@@ -104,9 +104,21 @@ export function rowsToChanges(notes: NoteRow[], folders: FolderRow[], profile: P
     notes: notes.filter((r) => !r.deleted).map(rowToNote),
     folders: folders.filter((r) => !r.deleted).map(rowToFolder),
     deletedIds,
-    profile: profile
-      ? { settings: profile.settings, vault: profile.vault, activity: profile.activity || {}, rev: Number(profile.rev) }
-      : undefined,
+    profile: profile ? profileFromRow(profile) : undefined,
+  };
+}
+
+/**
+ * Templates travel inside the profile's `settings` JSON, so no database change was needed to add them.
+ */
+function profileFromRow(p: ProfileRow) {
+  const { templates, ...settings } = (p.settings || {}) as Settings & { templates?: Template[] };
+  return {
+    settings: settings as Settings,
+    vault: p.vault,
+    activity: p.activity || {},
+    templates: Array.isArray(templates) ? templates : undefined,
+    rev: Number(p.rev),
   };
 }
 
@@ -231,7 +243,7 @@ export function useCloudSync(userId: string) {
       if (dirty.profile) {
         const row: ProfileRow = {
           user_id: userId,
-          settings: d.settings,
+          settings: { ...d.settings, templates: d.templates } as Settings,
           vault: d.vault,
           activity: d.activity,
           rev: d.profileRev,

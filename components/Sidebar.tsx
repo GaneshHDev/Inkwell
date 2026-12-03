@@ -16,6 +16,7 @@ import {
   IconNotes,
   IconSidebar,
   IconSpark,
+  IconTemplate,
   IconUnlock,
 } from "./Icons";
 import type { SyncStatus } from "@/lib/sync";
@@ -41,6 +42,7 @@ interface Props {
   onShortcuts: () => void;
   account: { email: string; status: SyncStatus; onSignOut: () => void } | null;
   onAccountMenu: (e: { clientX: number; clientY: number }) => void;
+  onTemplates: () => void;
 }
 
 const STATUS_LABEL: Record<SyncStatus, string> = {
@@ -65,6 +67,7 @@ export function Sidebar({
   onShortcuts,
   account,
   onAccountMenu,
+  onTemplates,
 }: Props) {
   const { data, moveNote, moveFolder, renameFolder, setHidden } = useStore();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -269,6 +272,11 @@ export function Sidebar({
           <IconSpark className="side-icon" />
           <span className="side-label">Writing streak</span>
           {streak > 0 && <span className="streak-badge">{streak}</span>}
+        </div>
+        <div className="side-item" onClick={onTemplates} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onTemplates()}>
+          <span className="disclosure empty" />
+          <IconTemplate className="side-icon" />
+          <span className="side-label">Templates</span>
         </div>
 
         <div className={`side-heading${dropTarget === "__root" ? " drop" : ""}`} {...dropProps(null, "__root")}>
