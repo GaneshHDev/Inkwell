@@ -10,6 +10,7 @@ Built with Next.js (React) and Supabase.
 - **Automatic timestamps**: every entry records when it was created and last edited. A small date and time stamp sits in a corner of the editor. Drag it to any corner.
 - **Focus mode** (⌘/Ctrl + .): side panes slide away and only the paragraph you're writing stays lit.
 - **Writing prompts** on empty entries.
+- **Look back**: see what you wrote a week ago, a month ago, and on this day in past years, from a small reminder under the greeting and on the Writing streak page. Hidden entries never resurface.
 - **Templates**: start an entry from a template (Daily reflection, Gratitude, Morning pages, Evening review, Weekly review, Mood check-in, Dream journal, Travel day, Monthly goals) or make your own, from scratch or with “Save as Template” on any entry. `{{date}}`, `{{weekday}}`, `{{time}}` and `{{month}}` fill in automatically. Your templates sync with your account (stored in the profile's settings, so no database change is needed).
 - **Hide**: hidden entries disappear from All Notes and folders and only show under **Hidden**.
 - **Lock**: locked entries are end-to-end encrypted in the browser (see [Security](#security)).

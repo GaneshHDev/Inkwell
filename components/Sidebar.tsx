@@ -43,6 +43,8 @@ interface Props {
   account: { email: string; status: SyncStatus; onSignOut: () => void } | null;
   onAccountMenu: (e: { clientX: number; clientY: number }) => void;
   onTemplates: () => void;
+  memory: { label: string; title: string; id: string; count: number } | null;
+  onOpenMemory: (id: string) => void;
 }
 
 const STATUS_LABEL: Record<SyncStatus, string> = {
@@ -68,6 +70,8 @@ export function Sidebar({
   account,
   onAccountMenu,
   onTemplates,
+  memory,
+  onOpenMemory,
 }: Props) {
   const { data, moveNote, moveFolder, renameFolder, setHidden } = useStore();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -251,6 +255,15 @@ export function Sidebar({
         <div className="greeting-date">
           {new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
         </div>
+        {memory && (
+          <button className="memory-chip" onClick={() => onOpenMemory(memory.id)} title={`Open “${memory.title}”`}>
+            <IconSpark size={13} />
+            <span>
+              <b>{memory.label}:</b> {memory.title}
+            </span>
+            {memory.count > 1 && <em>+{memory.count - 1}</em>}
+          </button>
+        )}
       </div>
 
       <nav className="sidebar-scroll">

@@ -279,6 +279,14 @@ function seed(): AppData {
       ),
       mood: "tired",
     },
+    {
+      ...makeNote(
+        "<div>First cold morning</div><div>Frost on the car and my breath in the air. Walked anyway. The park was empty except for one very determined jogger and a lot of crows.</div>",
+        journal.id,
+        now - 7 * day,
+      ),
+      mood: "calm",
+    },
     makeNote(
       "<div>Things that make a good day</div><ul><li>A long walk without headphones</li><li>One real conversation</li><li>Writing something down before bed</li></ul>",
       ideas.id,

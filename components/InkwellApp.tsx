@@ -8,6 +8,7 @@ import { cloudEnabled, supabase } from "@/lib/supabase";
 import { useCloudSync, type SyncStatus } from "@/lib/sync";
 import type { Folder, MoodId, Note, Template, View } from "@/lib/types";
 import { expandTemplate } from "@/lib/templates";
+import { lookBack } from "@/lib/lookback";
 import { htmlToLines } from "@/lib/utils";
 import { displayOf, useVault, VaultProvider } from "@/lib/vault";
 import { AuthScreen } from "./AuthScreen";
@@ -549,6 +550,18 @@ function Shell({ account }: { account: Account }) {
   }, [newNote, focus, selected, toggleLock, toggleHidden, view.type]);
 
   const streak = useMemo(() => computeStreaks(data.activity).current, [data.activity]);
+  const memories = useMemo(() => lookBack(data.notes), [data.notes]);
+
+  /** Jump to an entry from anywhere (Look back, streak page). */
+  const openAnywhere = (id: string) => {
+    discardIfEmpty(selectedId);
+    setView({ type: "all" });
+    setQuery("");
+    setMoodFilter(null);
+    setSelectedId(id);
+    setFocusNew(false);
+    setMobile("editor");
+  };
 
   if (!ready) return <div className="boot" />;
 
@@ -597,6 +610,17 @@ function Shell({ account }: { account: Account }) {
           onShortcuts={() => setDialog("shortcuts")}
           account={account}
           onTemplates={() => setGallery(true)}
+          memory={
+            memories[0]
+              ? {
+                  label: memories[0].label,
+                  title: displayOf(memories[0].note, vault.plain).title || "Untitled entry",
+                  id: memories[0].note.id,
+                  count: memories.length,
+                }
+              : null
+          }
+          onOpenMemory={(id) => (memories.length > 1 ? selectView({ type: "streak" }) : openAnywhere(id))}
           onAccountMenu={(e) =>
             account &&
             setMenu({
@@ -615,7 +639,14 @@ function Shell({ account }: { account: Account }) {
 
       {view.type === "streak" ? (
         <div className="pane pane-list pane-wide">
-          <Insights data={data} onBack={() => setMobile("sidebar")} onWrite={newNote} />
+          <Insights
+            data={data}
+            onBack={() => setMobile("sidebar")}
+            onWrite={newNote}
+            memories={memories}
+            display={(n) => displayOf(n, vault.plain)}
+            onOpen={openAnywhere}
+          />
         </div>
       ) : (
         <>

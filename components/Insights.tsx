@@ -2,7 +2,9 @@
 
 import { useMemo, useRef, useState } from "react";
 import { MOODS } from "@/lib/moods";
-import type { AppData } from "@/lib/types";
+import type { Memory } from "@/lib/lookback";
+import type { AppData, Note } from "@/lib/types";
+import { MoodDot } from "./Mood";
 import { dayKey } from "@/lib/utils";
 import { IconBack, IconCompose, IconSpark } from "./Icons";
 
@@ -61,9 +63,12 @@ interface Props {
   data: AppData;
   onBack: () => void;
   onWrite: () => void;
+  memories: Memory[];
+  display: (n: Note) => { title: string; preview: string; sealed: boolean };
+  onOpen: (id: string) => void;
 }
 
-export function Insights({ data, onBack, onWrite }: Props) {
+export function Insights({ data, onBack, onWrite, memories, display, onOpen }: Props) {
   const now = Date.now();
   const years = useMemo(() => {
     const ys = new Set<number>([new Date(now).getFullYear()]);
@@ -312,6 +317,35 @@ export function Insights({ data, onBack, onWrite }: Props) {
               <IconCompose size={15} /> Write now
             </button>
           </div>
+        </div>
+
+        <div className="card lookback">
+          <div className="card-head">
+            <span>Look back</span>
+          </div>
+          {memories.length === 0 ? (
+            <p className="muted">
+              Entries you wrote a week ago, a month ago, and on this day in past years will show up here.
+            </p>
+          ) : (
+            <ul className="memories">
+              {memories.map((m) => {
+                const d = display(m.note);
+                return (
+                  <li key={m.note.id + m.label}>
+                    <button className="memory" onClick={() => onOpen(m.note.id)}>
+                      <span className="memory-when">{m.label}</span>
+                      <span className="memory-title">
+                        <MoodDot mood={m.note.mood} />
+                        {d.title || "Untitled entry"}
+                      </span>
+                      <span className={`memory-preview${d.sealed ? " sealed" : ""}`}>{d.preview}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       </div>
     </section>
